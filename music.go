@@ -271,7 +271,17 @@ func (a *App) drawMusic(r Rect) {
 		x += 8
 	}
 	mid := r.x + r.w/2
-	nw := mid - 18 - x
+	// what does not fit goes: first shuffle, stop and repeat, then the volume slider
+	all, slide := r.w >= 92, r.w >= 68
+	right := r.x + r.w - 40
+	if !slide {
+		right += 15
+	}
+	start := min(mid-16, right-27)
+	if !all {
+		start = min(mid-6, right-14)
+	}
+	nw := max(0, start-2-x)
 	b.text(x, y, fit(s.title, nw), t.fg, 0, Bold)
 	sub := s.artist
 	if s.album != "" {
@@ -292,10 +302,12 @@ func (a *App) drawMusic(r Rect) {
 	if !small {
 		cy = y + 1
 	}
-	cx := mid - 16
+	cx := start
 	btn := func(l, tip string, on bool, fn func()) { cx = a.button(cx, cy, l, tip, on, func(Event) { fn() }) }
-	btn("@shuffle", T("Shuffle"), a.cfg.Shuffle, func() { a.cfg.Shuffle = !a.cfg.Shuffle; m.eng.order(a.cfg.Shuffle, a.cfg.Repeat) })
-	cx++
+	if all {
+		btn("@shuffle", T("Shuffle"), a.cfg.Shuffle, func() { a.cfg.Shuffle = !a.cfg.Shuffle; m.eng.order(a.cfg.Shuffle, a.cfg.Repeat) })
+		cx++
+	}
 	btn("@prev", T("Previous"), false, func() {
 		if m.pos(a) > 4 {
 			m.eng.seek(0)
@@ -309,28 +321,32 @@ func (a *App) drawMusic(r Rect) {
 		btn("@play", T("Play"), true, func() { a.musicToggle() })
 	}
 	btn("@next", T("Next"), false, func() { m.eng.next() })
-	btn("@stop", T("Stop"), false, func() { m.eng.pause(true); m.eng.seek(0) })
-	cx++
-	btn([]string{"@repeat", "@repeat", "@repeat1"}[a.cfg.Repeat], T("Repeat: ")+T([]string{"off", "all", "one"}[a.cfg.Repeat]), a.cfg.Repeat != repOff, func() {
-		a.cfg.Repeat = (a.cfg.Repeat + 1) % 3
-		m.eng.order(a.cfg.Shuffle, a.cfg.Repeat)
-	})
+	if all {
+		btn("@stop", T("Stop"), false, func() { m.eng.pause(true); m.eng.seek(0) })
+		cx++
+		btn([]string{"@repeat", "@repeat", "@repeat1"}[a.cfg.Repeat], T("Repeat: ")+T([]string{"off", "all", "one"}[a.cfg.Repeat]), a.cfg.Repeat != repOff, func() {
+			a.cfg.Repeat = (a.cfg.Repeat + 1) % 3
+			m.eng.order(a.cfg.Shuffle, a.cfg.Repeat)
+		})
+	}
 	// volume and the rest, on the right
-	cx = r.x + r.w - 40
+	cx = right
 	btn("@list", T("Playlist"), false, func() { a.musicList() })
 	btn("@eq", T("Equalizer"), a.cfg.EQ, func() { a.push(&EQ{}) })
 	if !small {
 		btn("@bars", T("Visualizer: ")+T(visTitles[a.cfg.Vis%len(visTitles)]), false, func() { a.cfg.Vis = (a.cfg.Vis + 1) % len(visNames) })
 	}
-	cx++
-	a.sign(cx, cy, "volume", t.dim)
-	vol := min(100, a.cfg.Volume)
-	a.slider(Rect{cx + 3, cy, 10, 1}, float64(vol)/100, nil, t.green, func(k float64, _ bool) string {
-		a.setVolume(int(k*100 + .5))
-		return fmt.Sprintf("%d%%", a.cfg.Volume)
-	})
-	b.text(cx+14, cy, fmt.Sprintf("%d%%", vol), t.dim, 0, 0)
-	a.hots = append(a.hots, Hot{r: Rect{cx, cy, 18, 1}, wheel: func(d int) { a.setVolume(a.cfg.Volume - d*5) }})
+	if slide {
+		cx++
+		a.sign(cx, cy, "volume", t.dim)
+		vol := min(100, a.cfg.Volume)
+		a.slider(Rect{cx + 3, cy, 10, 1}, float64(vol)/100, nil, t.green, func(k float64, _ bool) string {
+			a.setVolume(int(k*100 + .5))
+			return fmt.Sprintf("%d%%", a.cfg.Volume)
+		})
+		b.text(cx+14, cy, fmt.Sprintf("%d%%", vol), t.dim, 0, 0)
+		a.hots = append(a.hots, Hot{r: Rect{cx, cy, 18, 1}, wheel: func(d int) { a.setVolume(a.cfg.Volume - d*5) }})
+	}
 	cx = r.x + r.w - 7
 	if a.h >= 26 {
 		btn(map[bool]string{true: "▴", false: "▾"}[small], map[bool]string{true: T("Enlarge the player"), false: T("Shrink the player")}[small], false, func() { m.small = !m.small })
