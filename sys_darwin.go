@@ -91,6 +91,7 @@ func mountDrive(dev string, on bool) (where, msg string, err error) {
 // ---- programs
 
 const systemOpen = "open"
+const audioPlayer = "mpv"
 const canBeDefault = false // the Finder keeps this place
 
 // isProgram: a folder that is really an application.

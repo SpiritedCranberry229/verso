@@ -155,7 +155,7 @@ func start(cfg Config, path, cdFile, chooser string) {
 		locs = []string{untilde(cfg.StartAt)}
 	} else if locs = cfg.Tabs; len(locs) == 0 {
 		wd, err := os.Getwd()
-		if err != nil || wd == "/" { // from a menu or a dock, not from a terminal
+		if err != nil || wd == "/" && os.Getenv("TERM") == "" { // from a dock, not from a terminal
 			wd = home
 		}
 		locs = []string{wd}

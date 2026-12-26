@@ -383,10 +383,13 @@ func (m *Settings) opts(a *App) (l []Opt) {
 				a.music.eng.order(c.Shuffle, c.Repeat)
 			}
 		}))
-		adv(optPick(a, T("Audio engine"), T("Takes effect with the next song you open"), []string{"Audacious", "mpv"}, b2i(c.AudioEngine == "mpv"), func(i int) {
-			c.AudioEngine = []string{"", "mpv"}[i]
-			a.stopMusic()
-		}))
+		if audioPlayer != "mpv" {
+			adv(optPick(a, T("Audio engine"), T("Takes effect with the next song you open"), []string{"Audacious", "mpv"}, b2i(c.AudioEngine == "mpv"), func(i int) {
+				c.AudioEngine = []string{"", "mpv"}[i]
+				a.stopMusic()
+			}))
+		}
+
 		head(T("Video"))
 		add(optBool(a, T("Resume where I left off"), T("Remembers the position in films"), &c.NoResume, true, nil))
 		add(optBool(a, T("Go on with the next video"), T("At the end, the next one in the folder starts"), &c.VideoNext, false, nil))

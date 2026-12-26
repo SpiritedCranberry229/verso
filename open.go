@@ -15,7 +15,7 @@ var families = []struct {
 }{
 	{"image", "Pictures", "picture", "Picture viewer", []Kind{KImage}},
 	{"video", "Videos", "video", "mpv", []Kind{KVideo}},
-	{"audio", "Music and sounds", "music", "Audacious", []Kind{KAudio}},
+	{"audio", "Music and sounds", "music", audioPlayer, []Kind{KAudio}},
 	{"text", "Text", "document", "vim", []Kind{KText}},
 	{"code", "Code and settings files", "code", "vim", []Kind{KCode, KConfig}},
 	{"pdf", "PDF", "book", "PDF viewer", []Kind{KPDF}},
@@ -50,7 +50,7 @@ func (a *App) builtin(e *Entry) (string, func()) {
 		return "mpv", func() { a.playVideo(e.path) }
 	case KAudio:
 		if x != "mid" && x != "midi" {
-			return "Audacious", func() { a.playMusic(e.path) }
+			return audioPlayer, func() { a.playMusic(e.path) }
 		}
 	case KPDF:
 		if x == "pdf" && canPDF() {

@@ -4,7 +4,7 @@ The file manager where every file has a back. Press **Tab** and the file turns o
 
 ![verso with music playing](docs/window.png)
 
-Videos, music, text, pictures and PDF files open inside its window. For Linux (x86_64 and ARM64), in English and Italian.
+Videos, music, text, pictures and PDF files open inside its window. For Linux (x86_64 and ARM64) and macOS 13 or later (Apple silicon and Intel), in English and Italian.
 
 ## Install
 
@@ -34,7 +34,23 @@ Arch:
 gh release download -R SpiritedCranberry229/verso -p "*-$(uname -m).pkg.tar.zst" && sudo pacman -U verso-*.pkg.tar.zst
 ```
 
-Any distribution, without `sudo` (everything goes to `~/.local`, menu entry included):
+macOS, with [Homebrew](https://brew.sh) (the programs verso works with come first):
+
+```bash
+brew install mpv ffmpeg librsvg
+```
+
+```bash
+gh release download -R SpiritedCranberry229/verso -p "*-macos.dmg" && open verso-*-macos.dmg
+```
+
+Then drag verso onto Applications. verso is not signed with an Apple certificate: if you downloaded it with the browser, macOS stops it the first time. Open *System Settings, Privacy & Security* and press **Open Anyway**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/verso.app
+```
+
+Any Linux distribution, without `sudo` (everything goes to `~/.local`, menu entry included):
 
 ```bash
 gh repo clone SpiritedCranberry229/verso && ./verso/install.sh
@@ -46,7 +62,7 @@ If you used this last way, update from the `verso` folder with:
 git pull && ./install.sh
 ```
 
-The packages bring in the programs verso works with. `install.sh` cannot, so it tells you which ones are missing.
+The Linux packages bring in the programs verso works with. `install.sh` cannot, so it tells you which ones are missing.
 
 ## What opens inside
 
@@ -60,6 +76,8 @@ The packages bring in the programs verso works with. `install.sh` cannot, so it 
 | Terminal (`F4`) | your shell | a tab in the current folder |
 
 These programs run as separate processes and keep their own licences. Without Audacious, or when it cannot reach the sound card, music plays through mpv.
+
+On macOS, music always plays through mpv, videos are drawn by mpv’s library inside the window, and PDF files need nothing else.
 
 To use something else, right-click a file and choose **Open with…**, once or always. *Settings, Opening files* has a choice for every kind of file.
 
@@ -113,13 +131,16 @@ Mouse: double click, right click, drag (Ctrl copies, a pause opens the folder), 
 
 Search: `ext:pdf`, `type:image`, `size:>10M`, `date:<7d`, `tag:Red`, `*.jpg`, `text:word`. Commands and filters work in both languages.
 
-It is an X11 window: on Wayland it goes through XWayland, which the main desktops already have.
+On a Mac the shortcuts use `Cmd` in place of `Ctrl`, and `Option` copies while dragging. `Cmd+Backspace` moves to the trash, `Cmd+↑` goes to the parent folder.
+
+On Linux it is an X11 window: on Wayland it goes through XWayland, which the main desktops already have.
 
 ## Your data is safe
 
 - What gets replaced goes to the trash, never lost.
 - Copies go through a temporary file; when moving between drives, the original disappears only once the copy has succeeded.
 - The trash is the standard one of the desktop; tags and notes use the same attributes as Dolphin.
+- macOS shows the trash only to trusted programs: allow verso in *System Settings, Privacy & Security, Full Disk Access* to see and restore what is in it. Moving files there works anyway.
 - Only “Delete forever” and “Empty trash” are final, and they ask first.
 
 ## Optional programs
@@ -132,6 +153,6 @@ Used when present: `ffmpeg` (video thumbnails, covers, visualizer), `rsvg-conver
 go test ./... && ./build.sh
 ```
 
-`build.sh` rebuilds the binaries in `dist/`, kept in the repository so that installing does not need Go. `./build.sh release` also makes the packages in `release/`. To publish them, run the *Publish release* workflow from the Actions page.
+`build.sh` rebuilds the binaries in `dist/`, kept in the repository so that installing does not need Go. `./build.sh release` also makes the Linux packages in `release/`; `packaging/macos/build.sh`, on a Mac, makes the disk image. To publish them, run the *Publish release* workflow from the Actions page.
 
 Third-party components: `packaging/THIRD-PARTY-LICENSES.txt`.
