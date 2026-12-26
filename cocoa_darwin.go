@@ -85,12 +85,13 @@ var (
 	thumbAlways   uintptr
 	thumbMax      uintptr
 	thumbTurn     uintptr
-	loopModes     objc.ID // an array with the common modes
+	mainQueue     uintptr
+	queueAsync    func(queue, ctx, fn uintptr)
+	pumpC         uintptr // runPump, for C
 	errFrameworks error
 	selectors     sync.Map
 	mainMu        sync.Mutex
 	mainFns       []func()
-	pump          objc.ID
 	events        = make(chan Event, 1024)
 	fontMu        sync.Mutex
 )
@@ -113,8 +114,12 @@ func init() {
 
 func load() {
 	lib := map[string]uintptr{}
-	for _, n := range []string{"Cocoa", "QuartzCore", "CoreText", "CoreGraphics", "CoreFoundation", "ImageIO", "Carbon"} {
-		h, err := purego.Dlopen("/System/Library/Frameworks/"+n+".framework/"+n, purego.RTLD_GLOBAL|purego.RTLD_LAZY)
+	for _, n := range []string{"Cocoa", "QuartzCore", "CoreText", "CoreGraphics", "CoreFoundation", "ImageIO", "Carbon", "System"} {
+		path := "/System/Library/Frameworks/" + n + ".framework/" + n
+		if n == "System" {
+			path = "/usr/lib/libSystem.B.dylib"
+		}
+		h, err := purego.Dlopen(path, purego.RTLD_GLOBAL|purego.RTLD_LAZY)
 		if err != nil {
 			errFrameworks = err
 			return
@@ -142,6 +147,7 @@ func load() {
 		{&ioSource, "ImageIO", "CGImageSourceCreateWithURL"}, {&ioThumb, "ImageIO", "CGImageSourceCreateThumbnailAtIndex"},
 		{&tisLayout, "Carbon", "TISCopyCurrentKeyboardLayoutInputSource"}, {&tisProp, "Carbon", "TISGetInputSourceProperty"},
 		{&kbdType, "Carbon", "LMGetKbdType"}, {&ucKey, "Carbon", "UCKeyTranslate"},
+		{&queueAsync, "System", "dispatch_async_f"},
 	} {
 		purego.RegisterLibFunc(f.fn, lib[f.in], f.name)
 	}
@@ -156,6 +162,8 @@ func load() {
 		}
 		return p
 	}
+	mainQueue = value("System", "_dispatch_main_q", false)
+	pumpC = purego.NewCallback(func(uintptr) uintptr { runPump(); return 0 })
 	rgbSpace = cgSpace(value("CoreGraphics", "kCGColorSpaceSRGB", true))
 	keyLayoutData = value("Carbon", "kTISPropertyUnicodeKeyLayoutData", true)
 	ctFontKey, ctFromContext = value("CoreText", "kCTFontAttributeName", true), value("CoreText", "kCTForegroundColorFromContextAttributeName", true)
@@ -221,7 +229,7 @@ func onMain(fn func()) {
 	first := len(mainFns) == 1
 	mainMu.Unlock()
 	if first {
-		send(pump, "performSelectorOnMainThread:withObject:waitUntilDone:modes:", sel("pump:"), objc.ID(0), false, loopModes)
+		queueAsync(mainQueue, 0, pumpC)
 	}
 }
 func runPump() {
@@ -248,7 +256,6 @@ func runMain(app func()) {
 	nsApp := send(class("NSApplication"), "sharedApplication")
 	send(nsApp, "setActivationPolicy:", 0)
 	c, err := objc.RegisterClass("VersoApp", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
-		{Cmd: sel("pump:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { runPump() }},
 		{Cmd: sel("applicationShouldTerminate:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) uintptr {
 			emit(Event{kind: "close"}) // the program decides: something may be unsaved
 			return 0
@@ -271,9 +278,7 @@ func runMain(app func()) {
 		os.Stderr.WriteString("verso: " + err.Error() + "\n")
 		os.Exit(1)
 	}
-	loopModes = send(send(class("NSArray"), "arrayWithObject:", ns("kCFRunLoopCommonModes")), "retain")
-	pump = send(send(objc.ID(c), "alloc"), "init")
-	send(nsApp, "setDelegate:", pump)
+	send(nsApp, "setDelegate:", send(send(objc.ID(c), "alloc"), "init"))
 	menuBar(nsApp)
 	send(p, "drain")
 	send(nsApp, "run")

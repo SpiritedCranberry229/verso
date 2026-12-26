@@ -29,7 +29,7 @@ jobs:
       - name: Test
         run: |
           set -o pipefail; mkdir -p shots
-          VERSO_SHOTS="$PWD/shots" go test -count=1 -v -timeout 240s . 2>&1 | tail -150
+          VERSO_SHOTS="$PWD/shots" go test -count=1 -v -timeout 240s . 2>&1 | tail -300
       - name: Open the app
         if: always()
         run: |

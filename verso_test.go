@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +158,9 @@ func TestProtectedPaths(t *testing.T) {
 }
 
 func TestTrashSpec(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS has a trash of its own")
+	}
 	h := setup(t)
 	a := w(t, h+"/with space è%.txt", "1")
 	tr, err := trashPut(a)

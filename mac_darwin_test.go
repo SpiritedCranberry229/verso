@@ -169,7 +169,7 @@ func TestMacLive(t *testing.T) {
 		if time.Since(t0) > 20*time.Second { // where is everybody?
 			out, _ := exec.Command("sample", fmt.Sprint(os.Getpid()), "1", "-mayDie").CombinedOutput()
 			b := make([]byte, 1<<16)
-			t.Fatalf("no window\n%.9000s\n%s", out, b[:runtime.Stack(b, true)])
+			t.Fatalf("no window\n%.3500s\n%s", out, b[:runtime.Stack(b, true)])
 		}
 	}
 	w := theWindow
