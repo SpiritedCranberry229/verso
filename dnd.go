@@ -8,13 +8,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	xrender "github.com/jezek/xgb/render"
 	"github.com/jezek/xgb/xproto"
 )
 
-// Trascinamento fra verso e le altre applicazioni (protocollo XDND 5) e appunti.
+// Drag and drop between verso and other applications (XDND 5), and the clipboard.
 
 func fileURIs(paths []string) string {
 	var sb strings.Builder
@@ -36,9 +35,9 @@ func parseURIs(s string) (out []string) {
 	return
 }
 
-// ---- da verso verso fuori
+// ---- out of verso
 
-// setOffer dice alla finestra che cosa si sta trascinando dentro l'app (nil = niente).
+// setOffer tells the window what is being dragged inside the app (nil = nothing).
 func (w *Window) setOffer(p []string) {
 	w.mu.Lock()
 	w.offer = p
@@ -50,7 +49,7 @@ func (w *Window) offered() []string {
 	return w.offer
 }
 
-// under trova che cosa c'è sotto il puntatore: noi, oppure una finestra che accetta file.
+// under finds what is below the pointer: us, or a window that accepts files.
 func (w *Window) under(x, y int16) (own bool, target, proxy xproto.Window, ver uint32) {
 	aware := func(id xproto.Window) (uint32, xproto.Window) {
 		px := id
@@ -84,7 +83,7 @@ func (w *Window) under(x, y int16) (own bool, target, proxy xproto.Window, ver u
 	return
 }
 
-// dragMotion: vero se il trascinamento è fuori dalla nostra finestra e se ne occupa lui.
+// dragMotion: true if the drag is outside our window and handled there.
 func (w *Window) dragMotion(e xproto.MotionNotifyEvent) bool {
 	d := &w.out
 	paths := w.offered()
@@ -161,7 +160,7 @@ func (w *Window) dragAccepted(ok bool) {
 	xproto.ChangeActivePointerGrab(w.x, w.setCursor(n), 0, xproto.EventMaskButtonRelease|xproto.EventMaskPointerMotion)
 }
 
-// dragCancel: si rientra in finestra, si preme Esc, o si lascia dove nessuno accetta.
+// dragCancel: back in the window, Esc, or dropped where nobody accepts.
 func (w *Window) dragCancel() {
 	d := &w.out
 	if d.target != 0 {
@@ -191,7 +190,7 @@ func (w *Window) dragRelease(e xproto.ButtonReleaseEvent) bool {
 		w.dragEnd()
 		return true
 	}
-	if d.waiting { // l'altra applicazione non ha ancora detto se accetta
+	if d.waiting { // the other application has not said yet whether it accepts
 		d.dropping = true
 		if d.icon != 0 {
 			xproto.UnmapWindow(w.x, d.icon)
@@ -213,12 +212,12 @@ func (w *Window) dragDrop() {
 	}
 }
 
-// dragIcon: un cartellino che segue il puntatore fuori dalla finestra
+// dragIcon: a small label following the pointer outside the window
 func (w *Window) dragIcon(paths []string, x, y int16) {
 	r := newRaster(w.ras.px)
 	s := " " + fit(filepath.Base(paths[0]), 32) + " "
 	if len(paths) > 1 {
-		s = " " + strconv.Itoa(len(paths)) + " elementi "
+		s = " " + strconv.Itoa(len(paths)) + T(" items ")
 	}
 	t := themes[0]
 	b := newBuf(strW(s), 1, t.accent)
@@ -247,7 +246,7 @@ func (w *Window) dragIcon(paths []string, x, y int16) {
 	w.out.icon = id
 }
 
-// ---- da fuori verso verso
+// ---- into verso
 
 func (w *Window) dndMessage(typ xproto.Atom, m []uint32) {
 	in, d := &w.in, &w.out
@@ -325,7 +324,7 @@ func (w *Window) dropEvent(kind string) {
 	w.events <- Event{kind: kind, x: in.x, y: in.y, ctrl: in.copy, files: in.paths, from: uint32(in.src)}
 }
 
-// received: sono arrivati i dati chiesti a un'altra applicazione
+// received: the data asked to another application has arrived
 func (w *Window) received(prop xproto.Atom, b []byte) {
 	switch prop {
 	case w.atom("VERSO_CLIP"):
@@ -355,7 +354,7 @@ func (w *Window) received(prop xproto.Atom, b []byte) {
 	}
 }
 
-// Si risponde sempre «copia»: spostare è compito nostro, e chi ha dato i file non deve mai cancellarli per conto suo.
+// Always answer "copy": moving is our own job, and whoever gave the files must never delete them for us.
 func (w *Window) dropStatus(to xproto.Window, ok bool) {
 	var f, act uint32 = 2, 0
 	if ok {
@@ -371,7 +370,7 @@ func (w *Window) dropDone(to xproto.Window, ok bool) {
 	w.message(to, to, "XdndFinished", uint32(w.id), f, act)
 }
 
-// ---- appunti
+// ---- clipboard
 
 func (w *Window) setClip(s string) {
 	w.mu.Lock()
@@ -383,7 +382,7 @@ func (w *Window) paste(t xproto.Timestamp) {
 	xproto.ConvertSelection(w.x, w.id, w.atom("CLIPBOARD"), w.atom("UTF8_STRING"), w.atom("VERSO_CLIP"), t)
 }
 
-// serve consegna a un'altra applicazione ciò che ha chiesto
+// serve hands another application what it asked for
 func (w *Window) serve(e xproto.SelectionRequestEvent) {
 	w.mu.Lock()
 	files, text := w.sent, w.clip
@@ -427,7 +426,7 @@ func (w *Window) serve(e xproto.SelectionRequestEvent) {
 	xproto.SendEvent(w.x, false, e.Requestor, 0, string(n.Bytes()))
 }
 
-// ---- cursori del tema (file Xcursor)
+// ---- theme cursors (Xcursor files)
 
 func (w *Window) themeCursor(name string) xproto.Cursor {
 	res := w.resources()
@@ -498,11 +497,11 @@ func (w *Window) themeCursor(name string) xproto.Cursor {
 	return c
 }
 
-// ---- lato app
+// ---- app side
 
-// winEvent gestisce ciò che esiste solo nella finestra. Vero = l'evento è finito qui.
+// winEvent handles what only a window has. True = the event ends here.
 func (a *App) winEvent(ev Event) bool {
-	w := a.term.win
+	w := a.win
 	switch ev.kind {
 	case "redraw":
 		return true
@@ -542,11 +541,11 @@ func (a *App) winEvent(ev Event) bool {
 		}
 		return true
 	case "mouse":
-		if a.drag != nil && a.drag.ext { // l'altra applicazione è sparita senza avvisare
+		if a.drag != nil && a.drag.ext { // the other application vanished without a word
 			a.drag, a.press = nil, nil
 		}
 		if a.drag != nil && a.drag.arc && ev.act == "release" && ev.x < 0 {
-			a.warn("Per portarli fuori, prima estraili dall'archivio")
+			a.warn(T("To take them out, extract them from the archive first"))
 		}
 	case "key":
 		switch ev.key {
@@ -560,7 +559,7 @@ func (a *App) winEvent(ev Event) bool {
 			a.textSize(0)
 			return true
 		case "ctrl+v":
-			if len(a.modals) > 0 || a.cmd != nil || a.input != nil { // in un campo di testo incolla testo
+			if len(a.modals) > 0 || a.cmd != nil || a.input != nil { // in a text field, paste text
 				w.paste(0)
 				return true
 			}
@@ -569,56 +568,22 @@ func (a *App) winEvent(ev Event) bool {
 	return false
 }
 
-// textSize ingrandisce il testo della finestra (0 = misura normale).
+// textSize scales the text of the window (0 = normal size).
 func (a *App) textSize(d int) {
-	if a.term.win == nil {
-		a.warn("Nel terminale la dimensione del testo la decide il terminale")
-		return
-	}
 	if d == 0 {
 		a.cfg.Text = 0
 	} else {
 		a.cfg.Text = max(-6, min(16, a.cfg.Text+d))
 	}
-	a.term.win.zoomText(a.cfg.Text)
+	a.win.zoomText(a.cfg.Text)
 }
 
-// afterEvent tiene la finestra al corrente di ciò che si trascina.
+// afterEvent keeps the window informed about what is being dragged.
 func (a *App) afterEvent() {
-	w := a.term.win
-	if w == nil {
-		return
-	}
+	w := a.win
 	if d := a.drag; d != nil && !d.ext && !d.arc {
 		w.setOffer(d.paths)
 	} else {
 		w.setOffer(nil)
 	}
-}
-
-// inTerminal apre un programma da terminale in una finestra di terminale del desktop.
-func (a *App) inTerminal(dir string, argv []string, hold bool) {
-	if hold {
-		argv = append([]string{"sh", "-c", `"$@"; printf '\n[Finito: premi Invio per chiudere] '; read -r _`, "verso"}, argv...)
-	}
-	t := terminalFor(argv)
-	if t == nil {
-		a.warn("Non trovo un terminale: imposta la variabile TERMINAL")
-		return
-	}
-	c := newDetached(dir, t)
-	start := time.Now()
-	if err := c.Start(); err != nil {
-		a.warn("Non parte: " + err.Error())
-		return
-	}
-	go func() {
-		err := c.Wait()
-		a.post(func() {
-			if err != nil && time.Since(start) < 2*time.Second {
-				a.warn("Il terminale " + filepath.Base(t[0]) + " non è partito")
-			}
-			a.reload()
-		})
-	}()
 }

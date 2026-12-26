@@ -38,7 +38,7 @@ func arcFormat(name string) string {
 }
 func browsable(name string) bool { f := arcFormat(name); return f != "" && f != "7z" }
 
-// walkArchive visita ogni voce di zip e tar (anche compressi).
+// walkArchive visits every entry of zip and tar files (compressed ones too).
 func walkArchive(file string, fn func(arcItem, io.Reader) error) error {
 	f := arcFormat(file)
 	if f == "zip" {
@@ -90,13 +90,13 @@ func walkArchive(file string, fn func(arcItem, io.Reader) error) error {
 			return err
 		}
 		if err := c.Start(); err != nil {
-			return fmt.Errorf("serve il programma %s", tool)
+			return fmt.Errorf(T("the program %s is needed"), tool)
 		}
 		defer func() { p.Close(); c.Wait() }()
 		r = p
 	case "tar":
 	default:
-		return errors.New("formato non supportato")
+		return errors.New(T("unsupported format"))
 	}
 	t := tar.NewReader(r)
 	for {
@@ -127,7 +127,7 @@ func cleanArc(n string) string {
 	return strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(n, `\`, "/")), "/")
 }
 
-// arcList elenca una cartella dentro un archivio. Il percorso è "arc:/file.zip!interno".
+// arcList lists a folder inside an archive. The path is "arc:/file.zip!inner".
 func arcSplit(loc string) (file, inner string) {
 	s := strings.TrimPrefix(loc, "arc:")
 	i := strings.LastIndex(s, "!")
@@ -172,7 +172,7 @@ func arcList(loc string) ([]*Entry, error) {
 
 const maxExtract = 200 << 30
 
-// extract estrae in dir; only limita ad alcuni percorsi interni. os.Root impedisce ai file di uscire dalla cartella.
+// extract unpacks into dir; only restricts it to some inner paths. os.Root keeps files from escaping the folder.
 func (t *Task) extract(file, dir string, only []string, strip string) error {
 	if arcFormat(file) == "7z" {
 		for _, c := range [][]string{{"7z", "x", "-y", "-o" + dir, "--", file}, {"7zz", "x", "-y", "-o" + dir, "--", file}, {"bsdtar", "-xf", file, "-C", dir}} {
@@ -180,7 +180,7 @@ func (t *Task) extract(file, dir string, only []string, strip string) error {
 				return exec.CommandContext(t.ctx, c[0], c[1:]...).Run()
 			}
 		}
-		return errors.New("serve 7z o bsdtar per questo formato")
+		return errors.New(T("this format needs 7z or bsdtar"))
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -223,7 +223,7 @@ func (t *Task) extract(file, dir string, only []string, strip string) error {
 		if it.mode&os.ModeSymlink != 0 {
 			tgt := path.Join(path.Dir("/"+n), it.link)
 			if path.IsAbs(it.link) || strings.Contains(it.link, "..") && strings.HasPrefix(path.Join(path.Dir(n), it.link), "..") || tgt == "/" {
-				t.fail(n, errors.New("collegamento verso l'esterno, saltato"))
+				t.fail(n, errors.New(T("link pointing outside, skipped")))
 				return nil
 			}
 			t.fail(n, root.Symlink(it.link, n))
@@ -249,7 +249,7 @@ func (t *Task) extract(file, dir string, only []string, strip string) error {
 				t.done.Add(int64(k))
 				if written > maxExtract {
 					w.Close()
-					return errors.New("archivio sospetto: troppo grande una volta aperto")
+					return errors.New(T("suspicious archive: far too large once unpacked"))
 				}
 			}
 			if t.ctx.Err() != nil {
@@ -270,10 +270,10 @@ func (t *Task) extract(file, dir string, only []string, strip string) error {
 	})
 }
 
-// extractHere estrae accanto: una sola voce in cima resta com'è, altrimenti crea una cartella.
+// extractHere unpacks next to the archive: a single top entry stays as it is, otherwise a folder is created.
 func (t *Task) extractHere(file, dir string) *Record {
 	rec := &Record{label: t.title}
-	tmp, err := os.MkdirTemp(dir, ".verso-estrai-")
+	tmp, err := os.MkdirTemp(dir, ".verso-extract-")
 	if err != nil {
 		t.fail(file, err)
 		return rec
@@ -302,7 +302,7 @@ func (t *Task) extractHere(file, dir string) *Record {
 
 func (t *Task) extractSome(file, dir string, only []string, strip string) *Record {
 	rec := &Record{label: t.title}
-	tmp, err := os.MkdirTemp(dir, ".verso-estrai-")
+	tmp, err := os.MkdirTemp(dir, ".verso-extract-")
 	if err != nil {
 		t.fail(file, err)
 		return rec

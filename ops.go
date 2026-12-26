@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Record descrive ciò che un'operazione ha fatto davvero, così si può sempre tornare indietro.
+// Record describes what an operation really did, so there is always a way back.
 type Record struct {
 	label   string
 	moved   []pair
@@ -51,7 +51,7 @@ type Task struct {
 	start, end  time.Time
 	finished    bool
 	rec         *Record
-	op          string // copia, sposta, cestina, elimina, estrai, comprimi, annulla
+	op          string // copy, move, trash, delete, extract, compress, undo
 }
 
 func newTask(op, title string) *Task {
@@ -118,7 +118,7 @@ func inside(child, parent string) bool {
 	return child == parent || strings.HasPrefix(child, strings.TrimSuffix(parent, "/")+"/")
 }
 
-// realInside confronta i percorsi reali: un link simbolico non deve ingannare la copia.
+// realInside compares real paths: a symbolic link must not fool the copy.
 func realInside(dst, src string) bool {
 	fi, err := os.Lstat(src)
 	if err != nil || !fi.IsDir() {
@@ -129,7 +129,7 @@ func realInside(dst, src string) bool {
 	return e1 == nil && e2 == nil && inside(d, s)
 }
 
-// protetti: cartelle che non si toccano mai per sbaglio
+// folders never to be touched by mistake
 func protected(p string) bool {
 	p = filepath.Clean(p)
 	if p == "/" || p == home || p == filepath.Dir(home) {
@@ -165,6 +165,13 @@ func treeSize(ctx context.Context, p string) (size, n int64) {
 
 const ficlone = 0x40049409
 
+func ioctl(fd, req, arg uintptr) error {
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, req, arg); e != 0 {
+		return e
+	}
+	return nil
+}
+
 func (t *Task) copyFile(src, dst string, fi os.FileInfo) (err error) {
 	in, err := os.Open(src)
 	if err != nil {
@@ -182,7 +189,7 @@ func (t *Task) copyFile(src, dst string, fi os.FileInfo) (err error) {
 		}
 	}()
 	base := t.done.Load()
-	// su btrfs/xfs la copia è istantanea
+	// instant copy on btrfs/xfs
 	if ioctl(out.Fd(), ficlone, in.Fd()) != nil {
 		buf := make([]byte, 1<<20)
 		for {
@@ -211,7 +218,7 @@ func (t *Task) copyFile(src, dst string, fi os.FileInfo) (err error) {
 	if err = out.Close(); err != nil {
 		return err
 	}
-	for _, x := range []string{xTags, xNote} {
+	for _, x := range []string{xTags, xNote, xIcon} {
 		if v := getxattr(src, x); v != "" {
 			setX(tmp, x, v)
 		}
@@ -224,7 +231,7 @@ func (t *Task) copyFile(src, dst string, fi os.FileInfo) (err error) {
 	return os.Rename(tmp, dst)
 }
 
-// copyTree copia tutto; restituisce false se qualcosa non è riuscito.
+// copyTree copies everything; returns false if something failed.
 func (t *Task) copyTree(src, dst string) bool {
 	if t.ctx.Err() != nil {
 		return false
@@ -255,8 +262,10 @@ func (t *Task) copyTree(src, dst string) bool {
 		for _, d := range des {
 			ok = t.copyTree(filepath.Join(src, d.Name()), filepath.Join(dst, d.Name())) && ok
 		}
-		if v := getxattr(src, xTags); v != "" {
-			setX(dst, xTags, v)
+		for _, x := range []string{xTags, xNote, xIcon} {
+			if v := getxattr(src, x); v != "" {
+				setX(dst, x, v)
+			}
 		}
 		os.Chmod(dst, fi.Mode().Perm())
 		os.Chtimes(dst, time.Now(), fi.ModTime())
@@ -266,11 +275,11 @@ func (t *Task) copyTree(src, dst string) bool {
 		t.fail(src, err)
 		return err == nil
 	}
-	t.fail(src, errors.New("file speciale, non copiato"))
+	t.fail(src, errors.New(T("special file, not copied")))
 	return false
 }
 
-// moveOne sposta, anche fra dischi diversi. L'originale sparisce solo a copia riuscita.
+// moveOne moves, across drives too. The original goes only once the copy is complete.
 func (t *Task) moveOne(src, dst string) bool {
 	if exists(dst) {
 		t.fail(src, os.ErrExist)
@@ -287,7 +296,7 @@ func (t *Task) moveOne(src, dst string) bool {
 		return false
 	}
 	if !t.copyTree(src, dst) {
-		os.RemoveAll(dst) // la destinazione era nuova: tolgo la copia parziale
+		os.RemoveAll(dst) // the destination was new: remove the partial copy
 		return false
 	}
 	if err := os.RemoveAll(src); err != nil {
@@ -337,7 +346,7 @@ func (t *Task) transfer(srcs []string, dir string, move bool, pol Policy) *Recor
 			return
 		}
 		if realInside(filepath.Dir(dst), src) {
-			t.fail(src, errors.New("una cartella non può finire dentro sé stessa"))
+			t.fail(src, errors.New(T("a folder cannot go inside itself")))
 			return
 		}
 		if src == dst {
@@ -359,21 +368,21 @@ func (t *Task) transfer(srcs []string, dir string, move bool, pol Policy) *Recor
 						one(filepath.Join(src, d.Name()), filepath.Join(dst, d.Name()))
 					}
 					if move {
-						os.Remove(src) // riesce solo se è rimasta vuota
+						os.Remove(src) // only works if it is left empty
 					}
 					return
 				}
 				fallthrough
 			case Replace:
-				// stesso file raggiunto da due percorsi: non cestinarlo per poi copiarlo
+				// same file reached by two paths: do not trash it and then copy it
 				if a, e1 := os.Stat(src); e1 == nil {
 					if b, e2 := os.Stat(dst); e2 == nil && os.SameFile(a, b) {
-						t.fail(src, errors.New("origine e destinazione sono lo stesso file"))
+						t.fail(src, errors.New(T("source and destination are the same file")))
 						return
 					}
 				}
 				if realInside(src, dst) {
-					t.fail(src, errors.New("sostituirebbe la cartella che lo contiene"))
+					t.fail(src, errors.New(T("it would replace the folder that contains it")))
 					return
 				}
 				tr, err := trashPut(dst)
@@ -398,7 +407,7 @@ func (t *Task) transfer(srcs []string, dir string, move bool, pol Policy) *Recor
 	return rec
 }
 
-// invert annulla un Record e restituisce quello per ripetere.
+// invert undoes a Record and returns the one that redoes it.
 func (t *Task) invert(r *Record) *Record {
 	out := &Record{label: r.label}
 	t.nTotal.Store(int64(len(r.created) + len(r.moved) + len(r.trashed) + len(r.modes)))
@@ -434,7 +443,7 @@ func (t *Task) invert(r *Record) *Record {
 	return out
 }
 
-// ---- cestino, secondo lo standard freedesktop.org (condiviso con Dolphin, Nautilus…)
+// ---- trash, following freedesktop.org (shared with Dolphin, Nautilus…)
 
 func trashHome() string {
 	d := os.Getenv("XDG_DATA_HOME")
@@ -458,7 +467,7 @@ func topDir(p string) string {
 	return p
 }
 
-var errNoTrash = errors.New("su questo disco il cestino non è disponibile; usa /elimina")
+var errNoTrash = errors.New("no trash")
 
 func trashDirFor(p string) (dir, top string, err error) {
 	h := trashHome()
@@ -488,7 +497,7 @@ func trashDirFor(p string) (dir, top string, err error) {
 func trashPut(p string) (TrashRec, error) {
 	var tr TrashRec
 	if protected(p) {
-		return tr, errors.New("cartella di sistema protetta")
+		return tr, errors.New(T("protected system folder"))
 	}
 	if _, err := os.Lstat(p); err != nil {
 		return tr, err
@@ -498,7 +507,7 @@ func trashPut(p string) (TrashRec, error) {
 		return tr, err
 	}
 	if inside(dir, p) || inside(p, dir) {
-		return tr, errors.New("è già nel cestino, o lo contiene")
+		return tr, errors.New(T("it is already in the trash, or contains it"))
 	}
 	stored := p
 	if top != "" {
@@ -541,7 +550,7 @@ func trashPut(p string) (TrashRec, error) {
 		}
 		return TrashRec{p, file, info, now}, nil
 	}
-	return tr, errors.New("cestino pieno di omonimi")
+	return tr, errors.New(T("the trash is full of files with this name"))
 }
 
 func trashRestore(tr TrashRec, t *Task) (string, error) {
@@ -557,7 +566,7 @@ func trashRestore(tr TrashRec, t *Task) (string, error) {
 			return "", err
 		}
 		if !t.copyTree(tr.file, dst) {
-			return "", errors.New("ripristino non riuscito")
+			return "", errors.New(T("restore failed"))
 		}
 		os.RemoveAll(tr.file)
 	}
@@ -613,10 +622,10 @@ func trashList() (out []*Entry) {
 	return
 }
 
-// removeForever elimina davvero. Se una cartella è in sola lettura prova a sbloccarla.
+// removeForever really deletes. If a folder is read-only it tries to unlock it.
 func (t *Task) removeForever(p string) error {
 	if protected(p) {
-		return errors.New("cartella di sistema protetta")
+		return errors.New(T("protected system folder"))
 	}
 	t.at(filepath.Base(p))
 	fi, err := os.Lstat(p)

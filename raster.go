@@ -21,7 +21,7 @@ import (
 	"golang.org/x/image/vector"
 )
 
-// Raster disegna la griglia di celle in pixel: è ciò che nel terminale fa il terminale.
+// Raster draws the cell grid in pixels.
 
 //go:embed fonts/JetBrainsMono-Regular.ttf
 var fontRegular []byte
@@ -35,8 +35,8 @@ var fontItalic []byte
 //go:embed fonts/DejaVuSansMono.ttf
 var fontSymbols []byte
 
-//go:embed fonts/simboli.ttf
-var fontMore []byte // tre segni di DejaVu Sans che mancano agli altri
+//go:embed fonts/symbols.ttf
+var fontMore []byte // three DejaVu Sans signs the others lack
 
 const baseText = 15.0
 
@@ -57,16 +57,16 @@ type glyph struct {
 }
 
 type Raster struct {
-	px     float64 // altezza del carattere
+	px     float64 // font height
 	cw, ch int
 	base   int
-	faces  [3]*face // normale, grassetto, corsivo
+	faces  [3]*face // regular, bold, italic
 	sym    *face
 	more   *face
 	cache  map[glyphKey]*glyph
-	loaded func() // un carattere di sistema è pronto: ridisegna
+	loaded func() // a system font is ready: redraw
 
-	mu     sync.Mutex // protegge ciò che segue
+	mu     sync.Mutex // guards what follows
 	extra  []*face
 	asked  map[rune]bool
 	files  map[string]*face
@@ -87,7 +87,7 @@ func newRaster(px float64) *Raster {
 func parseFace(b []byte) *face {
 	f, err := sfnt.Parse(b)
 	if err != nil {
-		panic(err) // carattere incluso nel programma: non può capitare
+		panic(err) // font embedded in the program: cannot happen
 	}
 	return &face{f: f}
 }
@@ -124,7 +124,7 @@ func (r *Raster) outline(g *glyph, k glyphKey, w int) {
 	emoji := k.w == 2 && (k.r >= 0x1f000 || k.r < 0x2e80)
 	r.mu.Lock()
 	list := append([]*face{first, r.faces[0], r.sym, r.more}, r.extra...)
-	if emoji { // prima quelle a colori, come nei terminali
+	if emoji { // colour ones first
 		list = append(append([]*face{}, r.extra...), list...)
 	}
 	r.mu.Unlock()
@@ -149,7 +149,7 @@ func (r *Raster) outline(g *glyph, k glyphKey, w int) {
 			return
 		}
 	}
-	// nessun carattere lo contiene ancora: intanto un riquadro
+	// no font has it yet: a box meanwhile
 	g.mask = image.NewAlpha(image.Rect(0, 0, w, r.ch))
 	x0, x1, y0, y1 := 1, w-2, r.base-int(r.px*.65), r.base
 	for x := x0; x <= x1; x++ {
@@ -172,7 +172,7 @@ func (r *Raster) fill(f *sfnt.Font, gi sfnt.GlyphIndex, w int) *image.Alpha {
 		return float64(a) / 64
 	}
 	a := adv()
-	if lim := float64(w) * 1.04; a > lim { // un carattere di un altro font troppo largo per la cella
+	if lim := float64(w) * 1.04; a > lim { // a sign from another font too wide for the cell
 		px *= lim / a
 		a = lim
 	}
@@ -212,7 +212,7 @@ func (r *Raster) fill(f *sfnt.Font, gi sfnt.GlyphIndex, w int) *image.Alpha {
 	return m
 }
 
-// ask cerca in sottofondo, fra i caratteri di sistema, chi sa disegnare r.
+// ask looks in the background for a system font able to draw r.
 func (r *Raster) ask(c rune) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -278,7 +278,7 @@ func (f *face) draws(c rune) bool {
 }
 
 func loadFace(name string, idx int) *face {
-	fh, err := os.Open(name) // resta aperto: i glifi si leggono quando servono
+	fh, err := os.Open(name) // stays open: glyphs are read when needed
 	if err != nil {
 		return nil
 	}
@@ -308,14 +308,17 @@ func fitImage(im image.Image, w, h int) *image.RGBA {
 	return out
 }
 
-// ---- disegno
+// ---- drawing
 
-// cell disegna una cella alla posizione in pixel (x, y).
+// cell draws one cell at pixel (x, y).
 func (r *Raster) cell(x, y int, c Cell) {
 	w := r.cw * int(max(1, c.w))
 	r.rect(x, y, w, r.ch, c.bg)
+	if c.pic != nil {
+		r.tile(x, y, &c)
+	}
 	if c.r != ' ' && c.r != 0 {
-		if c.x != "" { // accenti separati (nomi arrivati da macOS)
+		if c.x != "" { // detached accents (names coming from macOS)
 			rs := []rune(c.x)
 			if k := compose(c.r, rs[0]); k != 0 {
 				c.r, rs = k, rs[1:]
@@ -391,14 +394,14 @@ func (r *Raster) blend(x, y, w int, g *glyph, fg Color) {
 	}
 }
 
-// ---- linee e blocchi: disegnati qui, così combaciano al pixel fra una cella e l'altra
+// ---- lines and blocks: drawn here so they tile to the pixel between cells
 
 func lineGlyph(r rune, w, h int, px float64) *image.Alpha {
 	if (r < 0x2500 || r > 0x259f) && r != '⧉' {
 		return nil
 	}
 	m := image.NewAlpha(image.Rect(0, 0, w, h))
-	if r == '⧉' { // due fogli sovrapposti: nessuno dei caratteri inclusi ce l'ha
+	if r == '⧉' { // two overlapping sheets: none of the embedded fonts has it
 		t, n := max(1, int(math.Round(px/15))), max(4, w*2/3)
 		y := h/2 - (w-1)/2
 		for _, o := range [][2]int{{w - n, y}, {0, y + w - n}} {
@@ -445,7 +448,7 @@ func lineGlyph(r rune, w, h int, px float64) *image.Alpha {
 	case r == '▕':
 		return fill(w-max(1, part(w, 1, 8)), 0, w, h, 255)
 	case r >= 0x2596 && r <= 0x259f:
-		// bit: 1 alto sinistra, 2 alto destra, 4 basso sinistra, 8 basso destra
+		// bits: 1 top left, 2 top right, 4 bottom left, 8 bottom right
 		q := []int{4, 8, 1, 13, 9, 7, 11, 2, 6, 14}[r-0x2596]
 		for i, c := range [][4]int{{0, 0, w / 2, h / 2}, {w / 2, 0, w, h / 2}, {0, h / 2, w / 2, h}, {w / 2, h / 2, w, h}} {
 			if q&(1<<i) != 0 {
@@ -461,7 +464,7 @@ func lineGlyph(r rune, w, h int, px float64) *image.Alpha {
 	case '╭', '╮', '╰', '╯':
 		cx, cy := float64(x0)+float64(t)/2, float64(y0)+float64(t)/2
 		rad := math.Min(float64(w)-cx, float64(h)-cy)
-		sx, sy := 1.0, 1.0 // verso cui si aprono i due rami
+		sx, sy := 1.0, 1.0 // where the two arms go
 		if r == '╮' || r == '╯' {
 			sx = -1
 			rad = math.Min(cx, float64(h)-cy)
@@ -496,7 +499,7 @@ func lineGlyph(r rune, w, h int, px float64) *image.Alpha {
 		}
 		return m
 	}
-	// bracci: sinistra, destra, su, giù (1 sottile, 2 spesso)
+	// arms: left, right, up, down (1 thin, 2 thick)
 	arms, ok := map[rune][4]int{'─': {1, 1, 0, 0}, '━': {2, 2, 0, 0}, '│': {0, 0, 1, 1}, '┃': {0, 0, 2, 2},
 		'┌': {0, 1, 0, 1}, '┐': {1, 0, 0, 1}, '└': {0, 1, 1, 0}, '┘': {1, 0, 1, 0},
 		'├': {0, 1, 1, 1}, '┤': {1, 0, 1, 1}, '┬': {1, 1, 0, 1}, '┴': {1, 1, 1, 0}, '┼': {1, 1, 1, 1},
@@ -528,7 +531,7 @@ func lineGlyph(r rune, w, h int, px float64) *image.Alpha {
 	return m
 }
 
-// ---- accenti
+// ---- accents
 
 var accents = map[rune][2]string{
 	0x300: {"aeiouAEIOUnN", "àèìòùÀÈÌÒÙǹǸ"}, 0x301: {"aeiouyAEIOUYcnszCNSZ", "áéíóúýÁÉÍÓÚÝćńśźĆŃŚŹ"},
@@ -551,11 +554,11 @@ func compose(base, mark rune) rune {
 	return 0
 }
 
-// ---- emoji a colori (tabelle CBLC/CBDT, il formato di Noto Color Emoji)
+// ---- colour emoji (CBLC/CBDT tables, the Noto Color Emoji format)
 
 type bitmapFont struct {
 	fh        *os.File
-	loc, data int64 // inizio di CBLC e CBDT
+	loc, data int64 // start of CBLC and CBDT
 	subs      []bitmapRange
 }
 type bitmapRange struct {
@@ -589,7 +592,7 @@ func openBitmapFont(fh *os.File) *bitmapFont {
 	if b.loc == 0 || b.data == 0 {
 		return nil
 	}
-	size := rd(b.loc+8, 48) // la prima dimensione disponibile
+	size := rd(b.loc+8, 48) // the first size available
 	if size == nil {
 		return nil
 	}

@@ -1,23 +1,20 @@
 # verso
 
-Il gestore di file in cui ogni file ha un retro. Premi **Tab** e il file si gira: dietro c'è una cartolina con posizione, dimensione, date, permessi, etichette e note.
+The file manager where every file has a back. Press **Tab** and the file turns over: behind it there is a card with its location, size, dates, permissions, tags and notes.
 
-| Comando | Dove si apre |
-|---|---|
-| `verso` | in una finestra, con i bordi del tuo sistema: i file si trascinano da e verso le altre applicazioni |
-| `verso-tui` | nel terminale, anche via SSH |
+![verso with music playing](docs/window.png)
 
-È lo stesso programma, con le stesse funzioni e la stessa configurazione. Per ora solo Linux (x86_64 e ARM64).
+Videos, music, text, pictures and PDF files open inside its window. For Linux (x86_64 and ARM64), in English and Italian.
 
-## Installazione
+## Install
 
-Il repository è privato, quindi serve prima l'accesso a GitHub (una volta sola per macchina, con [GitHub CLI](https://cli.github.com)):
+The repository is private, so each machine needs access to GitHub first, once, with [GitHub CLI](https://cli.github.com):
 
 ```bash
 gh auth login
 ```
 
-Poi scarica il pacchetto adatto dalla pagina [Releases](https://github.com/SpiritedCranberry229/verso/releases), oppure da terminale.
+Then download the right package from [Releases](https://github.com/SpiritedCranberry229/verso/releases), or from a terminal.
 
 Debian, Ubuntu, Mint:
 
@@ -25,7 +22,7 @@ Debian, Ubuntu, Mint:
 gh release download -R SpiritedCranberry229/verso -p "*_$(dpkg --print-architecture).deb" && sudo apt install ./verso_*.deb
 ```
 
-Fedora, openSUSE (qui `dnf`; con openSUSE `zypper install --allow-unsigned-rpm`):
+Fedora, openSUSE (this is for `dnf`; on openSUSE use `zypper install --allow-unsigned-rpm`):
 
 ```bash
 gh release download -R SpiritedCranberry229/verso -p "*.$(uname -m).rpm" && sudo dnf install ./verso-*.rpm
@@ -37,84 +34,104 @@ Arch:
 gh release download -R SpiritedCranberry229/verso -p "*-$(uname -m).pkg.tar.zst" && sudo pacman -U verso-*.pkg.tar.zst
 ```
 
-Qualunque distribuzione, senza `sudo` (mette tutto in `~/.local`, voce di menu compresa):
+Any distribution, without `sudo` (everything goes to `~/.local`, menu entry included):
 
 ```bash
 gh repo clone SpiritedCranberry229/verso && ./verso/install.sh
 ```
 
-Se hai usato quest'ultimo modo, per aggiornare, dalla cartella `verso`:
+If you used this last way, update from the `verso` folder with:
 
 ```bash
 git pull && ./install.sh
 ```
 
-Per restare, all'uscita dal terminale, nella cartella in cui eri arrivato, aggiungi al tuo `~/.bashrc` o `~/.zshrc`:
+The packages bring in the programs verso works with. `install.sh` cannot, so it tells you which ones are missing.
 
-```bash
-eval "$(verso --init bash)"
-```
+## What opens inside
 
-e avvia la versione da terminale con `v`. Con fish: `verso --init fish | source`.
-
-## La finestra
-
-- Trascina i file fuori per darli a un'altra applicazione, o da fuori su una cartella di verso. Da fuori verso copia; se il programma di partenza chiede di spostare (di solito con Maiusc), sposta. Verso l'esterno propone la copia, con Maiusc lo spostamento; alcuni gestori di file decidono da soli. I file dentro un archivio vanno prima estratti.
-- `Ctrl` `+`, `-`, `0`: dimensione del testo. `Ctrl+V` in un campo incolla testo, `Ctrl+Maiusc+V` ovunque.
-- Editor, shell e programmi da terminale si aprono nel terminale del desktop (o in quello indicato da `TERMINAL`).
-- È una finestra X11: su Wayland passa da XWayland, che i desktop principali hanno già.
-
-## ArtCraft
-
-Se sono installate, le app [ArtCraft](https://getartcraft.com) hanno la precedenza sui programmi predefiniti: i PDF si aprono con PdfCraft, i documenti con WordCraft, i fogli con GridCraft, le presentazioni con DeckCraft, le immagini con PhotoCraft, i RAW con LightCraft, SVG e AI con VectorCraft, i video con FilmCraft, l'audio con SoundCraft, i caratteri con FontCraft, i modelli 3D con TextureCraft, DXF e DWG con CADCraft. Quelle non installate non cambiano nulla. Pagine web e testi restano ai programmi di sempre. Si spegne e riaccende con `/artcraft`.
-
-## Le due modalità
-
-|  | Base | Avanzata |
+| Files | Through | What you get |
 |---|---|---|
-| Aspetto | icone grandi e pulsanti | elenco, permessi, stato git, pannello dei dettagli |
-| Lettere | saltano al file che inizia così | tasti rapidi in stile vim |
-| In più | | due riquadri, mappa dello spazio, confronto, doppioni, comandi shell |
+| Videos | [mpv](https://mpv.io) | timeline, speed, chapters, subtitles, audio tracks, full screen, frame saving; long videos resume where you left off |
+| Music | [Audacious](https://audacious-media-player.org) | a player at the bottom of the window: visualizer, timeline with the shape of the sound, covers, playlist, shuffle, repeat, equalizer |
+| Text and code | [vim](https://www.vim.org) | a tab with buttons to save and close, for those who do not know vim |
+| Pictures | verso | zoom, rotation, slide show |
+| PDF | [Poppler](https://poppler.freedesktop.org) | pages, zoom |
+| Terminal (`F4`) | your shell | a tab in the current folder |
 
-Si cambia con l'interruttore in alto a destra, oppure con `/base` e `/avanzata`.
+These programs run as separate processes and keep their own licences. Without Audacious, or when it cannot reach the sound card, music plays through mpv.
 
-## L'essenziale
+To use something else, right-click a file and choose **Open with…**, once or always. *Settings, Opening files* has a choice for every kind of file.
+
+### ArtCraft
+
+When they are installed, [ArtCraft](https://getartcraft.com) apps open PDF files (PdfCraft), documents (WordCraft), sheets (GridCraft), slides (DeckCraft), drawings and other formats verso does not handle. Turn this off in *Settings, Opening files*, or with `/artcraft`.
+
+## Settings
+
+![Settings, icons page](docs/settings.png)
+
+The gear at the top right, or `Ctrl+,`. A switch shows the advanced options.
+
+- **Colours**: nine themes, accent colour, text size, animations.
+- **Icons**: from 16 to 64 dots per side, size, palette, folder colour.
+- **Any file or folder** can have its own icon and colour: right-click, **Change the icon…**
+
+![Choosing an icon](docs/icons.png)
+
+- **Opening files**, **Music and video**, **Text editor**: which program opens what, and how. *Easy vim* types at once and knows `Ctrl+C`, `Ctrl+V`, `Ctrl+S` and `Ctrl+Z`.
+- **General**: language, what to show at the start, one click or two.
+
+They are saved in `~/.config/verso/config.json`.
+
+## Two modes
+
+|  | Basic | Advanced |
+|---|---|---|
+| Look | large icons and buttons | list, permissions, git status, details panel |
+| Letters | jump to the file that starts that way | shortcuts in the style of vim |
+| Extras | | two panes, disk map, comparison, duplicates, shell commands |
+
+Switch at the top right, or with `/basic` and `/advanced`.
+
+## The essentials
 
 | | |
 |---|---|
-| `/` | tutti i comandi, con suggerimenti |
-| `Tab` | gira il file (con due riquadri cambia lato: lì usa `Alt+Invio`) |
-| `Spazio` | anteprima |
-| `Ctrl+F` | filtra; `Invio` cerca nelle sottocartelle |
-| `Ctrl+P` | salta a una cartella già visitata |
-| `Ctrl+Z` | annulla, anche spostamenti, cestino e permessi |
-| `?` | elenco completo dei tasti |
+| `/` | every command, with suggestions |
+| `Tab` | turn the file over (with two panes it changes side: use `Alt+Enter` there) |
+| `Space` | preview |
+| `Ctrl+D` or the star | bookmark this folder; right-click a bookmark to move it or change its icon |
+| `Ctrl+F` | filter; `Enter` searches subfolders |
+| `Ctrl+P` | jump to a folder already visited |
+| `Ctrl+Z` | undo, moves, trash and permissions included |
+| `Ctrl` `+`, `-`, `0` | text size |
+| `F4` | terminal |
+| `?` | all the keys |
 
-Mouse: doppio clic, tasto destro, trascinamento (Ctrl copia, una sosta apre la cartella), selezione ad area, tasto centrale per una nuova scheda, Ctrl+rotella per lo zoom. Per selezionare testo con il mouse, nella maggior parte dei terminali tieni premuto Maiusc.
+Mouse: double click, right click, drag (Ctrl copies, a pause opens the folder), area selection, middle button for a new tab, Ctrl+wheel to zoom. Files can be dragged from and to other applications; those inside an archive must be extracted first.
 
-Ricerca: `ext:pdf`, `tipo:immagine`, `dim:>10M`, `data:<7g`, `tag:Rosso`, `*.jpg`, `testo:parola`.
+Search: `ext:pdf`, `type:image`, `size:>10M`, `date:<7d`, `tag:Red`, `*.jpg`, `text:word`. Commands and filters work in both languages.
 
-## Sicurezza dei dati
+It is an X11 window: on Wayland it goes through XWayland, which the main desktops already have.
 
-- Chi viene sostituito va nel cestino, mai perso.
-- Le copie passano da un file provvisorio; spostando fra dischi, l'originale sparisce solo a copia riuscita.
-- Il cestino è quello standard del desktop; etichette e note usano gli stessi attributi di Dolphin.
-- Solo «Elimina per sempre» e «Svuota cestino» sono definitivi, e chiedono conferma.
+## Your data is safe
 
-## Programmi facoltativi
+- What gets replaced goes to the trash, never lost.
+- Copies go through a temporary file; when moving between drives, the original disappears only once the copy has succeeded.
+- The trash is the standard one of the desktop; tags and notes use the same attributes as Dolphin.
+- Only “Delete forever” and “Empty trash” are final, and they ask first.
 
-Se presenti, vengono usati: `fc-match` (nella finestra, per alfabeti ed emoji che il carattere incluso non ha), `ffmpeg` (miniature video, copertine, webp), `pdftoppm` (PDF), `rsvg-convert` (SVG), `7z` o `bsdtar` (7z, rar), `xz`, `zstd`, `git`, `udisksctl` (chiavette USB), `wl-copy`/`xclip`.
+## Optional programs
 
-`verso-tui` vuole un terminale a colori pieni (kitty, Konsole, GNOME Terminal, Alacritty, foot, WezTerm…); con 256 colori funziona lo stesso. Via SSH senza colori pieni: `COLORTERM=truecolor verso-tui`.
+Used when present: `ffmpeg` (video thumbnails, covers, visualizer), `rsvg-convert` (SVG), `fc-match` (alphabets and emoji the built-in font lacks), `7z` or `bsdtar` (7z, rar), `xz`, `zstd`, `git`, `udisksctl` (USB sticks).
 
-Configurazione: `~/.config/verso/config.json`.
-
-## Sviluppo
+## Development
 
 ```bash
 go test ./... && ./build.sh
 ```
 
-`build.sh` rigenera i binari in `dist/`, che sono nel repository così l'installazione non richiede Go. `./build.sh release` prepara anche i pacchetti in `release/`.
+`build.sh` rebuilds the binaries in `dist/`, kept in the repository so that installing does not need Go. `./build.sh release` also makes the packages in `release/`. To publish them, run the *Publish release* workflow from the Actions page.
 
-Componenti di terzi: `pacchetti/LICENZE-TERZI.txt`.
+Third-party components: `packaging/THIRD-PARTY-LICENSES.txt`.

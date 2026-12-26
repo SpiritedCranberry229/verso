@@ -1,0 +1,35 @@
+name: verso
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+maintainer: verso <noreply@github.com>
+homepage: https://github.com/SpiritedCranberry229/verso
+description: |-
+  The file manager where every file has a back.
+  Videos, music, text, pictures and PDF files open inside its window,
+  through mpv, Audacious, vim and Poppler.
+contents:
+  - src: dist/verso-linux-${ARCH}
+    dst: /usr/bin/verso
+    expand: true
+    file_info: { mode: 0755 }
+  - src: packaging/verso.desktop
+    dst: /usr/share/applications/verso.desktop
+  - src: packaging/icons/48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/verso.png
+  - src: packaging/icons/128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/verso.png
+  - src: packaging/icons/256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/verso.png
+  - src: packaging/THIRD-PARTY-LICENSES.txt
+    dst: /usr/share/doc/verso/THIRD-PARTY-LICENSES.txt
+overrides:
+  deb:
+    depends: [mpv, vim | vim-gtk3 | vim-nox | neovim, audacious, ffmpeg, poppler-utils]
+    recommends: [librsvg2-bin, xdg-utils, fontconfig]
+    suggests: [7zip | p7zip-full]
+  rpm: # by path: package names differ between distributions
+    recommends: [/usr/bin/mpv, /usr/bin/vim, /usr/bin/audacious, /usr/bin/ffmpeg, /usr/bin/pdftoppm, /usr/bin/rsvg-convert, xdg-utils, fontconfig]
+  archlinux:
+    depends: [mpv, vim, audacious, ffmpeg, poppler, librsvg, xdg-utils, fontconfig]

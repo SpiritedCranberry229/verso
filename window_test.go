@@ -21,7 +21,7 @@ func TestURIs(t *testing.T) {
 	}
 }
 
-// ogni segno usato dall'interfaccia deve uscire dai caratteri inclusi, non da un riquadro
+// every sign used by the interface must come from the embedded fonts, not from a box
 func TestGlyphs(t *testing.T) {
 	r := newRaster(15)
 	files, _ := filepath.Glob("*.go")
@@ -40,28 +40,28 @@ func TestGlyphs(t *testing.T) {
 				ok = ok || fc.draws(c)
 			}
 			if n++; !ok {
-				t.Errorf("%s: manca %q (%U)", f, c, c)
+				t.Errorf("%s: missing %q (%U)", f, c, c)
 			}
 		}
 	}
 	if n < 50 {
-		t.Fatal("controllati troppo pochi segni:", n)
+		t.Fatal("too few signs checked:", n)
 	}
-	for q, c := range quad { // i quarti devono coprire la cella senza buchi
+	for q, c := range quad { // the quarters must cover the cell without holes
 		if q == 0 || q == 15 {
 			continue
 		}
 		a, b := lineGlyph(c, 9, 19, 15), lineGlyph(quad[15-q], 9, 19, 15)
 		for i := range a.Pix {
 			if int(a.Pix[i])+int(b.Pix[i]) != 255 {
-				t.Fatalf("%c e %c non combaciano", c, quad[15-q])
+				t.Fatalf("%c and %c do not tile", c, quad[15-q])
 			}
 		}
 	}
 }
 
 func TestKeyboard(t *testing.T) {
-	// tastiera italiana: ò/ç/@ e tastierino
+	// Italian keyboard: ò/ç/@ and keypad
 	w := &Window{minCode: 8, perCode: 7, keys: []xproto.Keysym{
 		0xf2, 0xe7, 0xf2, 0xe7, 0x40, 0xfe5c, 0,
 		0xff95, 0xffb7, 0xff95, 0xffb7, 0, 0, 0,
@@ -72,14 +72,14 @@ func TestKeyboard(t *testing.T) {
 		want  rune
 	}{{8, 0, 'ò'}, {8, 1, 'ç'}, {8, xproto.ModMask5, '@'}, {9, xproto.ModMask2, '7'}, {10, 0, 'i'}, {10, 1, 'I'}, {10, 1 << 13, 'й'}} {
 		if got := keyRune(w.keysym(c.code, c.state)); c.want == 'й' && got == 0 || c.want != 'й' && got != c.want {
-			t.Errorf("tasto %d stato %d: %q invece di %q", c.code, c.state, got, c.want)
+			t.Errorf("key %d state %d: %q, want %q", c.code, c.state, got, c.want)
 		}
 	}
 	if keyNames[w.keysym(9, 0)] != "home" {
-		t.Error("tastierino senza Bloc Num")
+		t.Error("keypad without Num Lock")
 	}
 	if compose('e', 0x300) != 'è' || compose('x', 0x300) != 0 {
-		t.Error("accenti")
+		t.Error("accents")
 	}
 }
 
@@ -96,28 +96,28 @@ func TestCraft(t *testing.T) {
 	a := &App{}
 	pdf := &Entry{name: "a b.PDF", path: "/x/a b.PDF"}
 	if a.craftFor(pdf) != nil {
-		t.Fatal("nessuna app installata")
+		t.Fatal("no app installed")
 	}
-	write("pdfcraft", "pdfcraft %U") // voce rimasta senza programma
+	write("pdfcraft", "pdfcraft %U") // entry left without its program
 	if a.craftFor(pdf) != nil {
-		t.Fatal("il programma non c'è")
+		t.Fatal("the program is missing")
 	}
 	write("pdfcraft", "flatpak run --file-forwarding ai.storyteller.pdfcraft @@u %U @@")
 	if c := a.craftFor(pdf); c == nil || strings.Join(c.argv, "|") != "flatpak|run|--file-forwarding|ai.storyteller.pdfcraft|@@u|file:///x/a%20b.PDF|@@" {
 		t.Fatal(c)
 	}
 	if a.craftFor(&Entry{name: "a.html", path: "/a.html"}) != nil {
-		t.Error("le pagine web restano al browser")
+		t.Error("web pages stay with the browser")
 	}
 	a.cfg.NoCraft = true
 	if a.craftFor(pdf) != nil {
-		t.Error("spento")
+		t.Error("off")
 	}
 	seen := map[string]string{}
 	for _, c := range craftExts {
 		for _, x := range strings.Fields(c.exts) {
 			if seen[x] != "" {
-				t.Errorf("%s sia a %s sia a %s", x, seen[x], c.app)
+				t.Errorf("%s in both %s and %s", x, seen[x], c.app)
 			}
 			seen[x] = c.app
 		}

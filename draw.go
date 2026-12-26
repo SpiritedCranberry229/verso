@@ -13,10 +13,16 @@ func (a *App) hot(r Rect, tip string, click func(Event)) {
 }
 func (a *App) over(r Rect) bool { return a.hover && a.drag == nil && r.has(a.mx, a.my) }
 
-// button: etichetta cliccabile su una riga. Restituisce la x successiva.
+// button: a clickable label on one row. Returns the next x.
 func (a *App) button(x, y int, label, tip string, on bool, fn func(Event)) int {
 	t, b := a.th, a.buf
+	id, label := signed(label)
 	w := strW(label) + 2
+	if id != "" {
+		if w += 2; label != "" {
+			w++
+		}
+	}
 	r := Rect{x, y, w, 1}
 	bg, fg := Color(0), t.fg
 	if on {
@@ -33,6 +39,12 @@ func (a *App) button(x, y int, label, tip string, on bool, fn func(Event)) int {
 		}
 		a.hot(r, tip, fn)
 	}
+	if id != "" {
+		b.fill(r, bg)
+		a.sign(x+1, y, id, fg)
+		b.text(x+4, y, label, fg, bg, 0)
+		return x + w
+	}
 	b.text(x, y, " "+label+" ", fg, bg, 0)
 	return x + w
 }
@@ -42,12 +54,27 @@ func (a *App) draw() {
 	a.hots = a.hots[:0]
 	a.hover = len(a.modals) == 0 && a.cmd == nil
 	if a.w < 40 || a.h < 12 {
-		b.center(Rect{0, 0, a.w, a.h}, a.h/2, "Allarga un po' la finestra", t.fg, 0, 0)
+		b.center(Rect{0, 0, a.w, a.h}, a.h/2, T("Make the window a bit larger"), t.fg, 0, 0)
+		return
+	}
+	ph := a.panelH()
+	if st := a.stage(); st != nil {
+		r := Rect{0, 1, a.w, a.h - 1 - ph}
+		if a.fullOn {
+			r = Rect{0, 0, a.w, a.h}
+		} else {
+			a.drawTabs()
+		}
+		b.within(r, 1, func() { st.draw(a, r) })
+		if ph > 0 {
+			a.drawMusic(Rect{0, a.h - ph, a.w, ph})
+		}
+		a.drawTop()
 		return
 	}
 	a.drawTabs()
 	a.drawToolbar()
-	body := Rect{0, 3, a.w, a.h - 4}
+	body := Rect{0, 3, a.w, a.h - 4 - ph}
 	sw, iw := 0.0, 0.0
 	if !a.cfg.NoSide && a.w >= 72 {
 		sw = 23
@@ -67,7 +94,7 @@ func (a *App) draw() {
 		sp = 1
 	}
 	s := a.spring(fmt.Sprintf("split%d", a.tab), sp, 16)
-	// cambio scheda: il contenuto entra di lato
+	// tab change: the content slides in
 	if k := a.prog(a.tabAt, a.ms(200)); k < 1 {
 		main.x += int((1 - easeOut(k)) * 10 * float64(a.tabDir))
 	}
@@ -93,7 +120,15 @@ func (a *App) draw() {
 	if info > 0 {
 		b.within(Rect{a.w - info, body.y, info, body.h}, 1, func() { a.drawInfo(Rect{a.w - info, body.y, 34, body.h}) })
 	}
+	if ph > 0 {
+		a.drawMusic(Rect{0, a.h - 1 - ph, a.w, ph})
+	}
 	a.drawStatus()
+	a.drawTop()
+}
+
+// drawTop: messages, commands and sheets, above everything else.
+func (a *App) drawTop() {
 	a.drawToasts()
 	if a.cmd != nil {
 		a.hover = len(a.modals) == 0
@@ -119,29 +154,39 @@ func (a *App) draw() {
 func (a *App) drawTabs() {
 	b, t := a.buf, a.th
 	b.fill(Rect{0, 0, a.w, 1}, t.panel)
-	// interruttore base / avanzata
-	const mw = 19
+	// basic / advanced switch
+	const mw = 23
 	mx := a.w - mw
+	gear := Rect{a.w - 4, 0, 3, 1}
+	if a.over(gear) {
+		b.fill(gear, t.hover)
+	}
+	a.mini(a.w-3, 0, "gear", t.dim)
+	a.hot(gear, T("Settings (Ctrl+,)"), func(Event) { a.push(&Settings{}) })
 	k := 0.0
 	if a.cfg.Advanced {
 		k = 1
 	}
 	pos := a.spring("mode", k, 14)
-	b.text(mx, 0, strings.Repeat(" ", mw-1), t.fg, t.hover, 0)
-	x0 := mx + int(math.Round(pos*6))
-	x1 := mx + 6 + int(math.Round(pos*12))
+	n1, n2 := strW(T("Basic"))+2, strW(T("Advanced"))+2
+	sx := mx + 18 - n1 - n2
+	b.fill(Rect{sx, 0, n1 + n2, 1}, t.hover)
+	x0 := sx + int(math.Round(pos*float64(n1)))
+	x1 := sx + n1 + int(math.Round(pos*float64(n2)))
 	b.fill(Rect{x0, 0, x1 - x0, 1}, t.accent)
-	for i, s := range " Base   Avanzata  " {
-		if mx+i < a.w-1 && s != ' ' {
+	i := 0
+	for _, s := range " " + T("Basic") + "  " + T("Advanced") {
+		if s != ' ' {
 			fg := t.dim
-			if mx+i >= x0 && mx+i < x1 {
+			if sx+i >= x0 && sx+i < x1 {
 				fg = onColor(t.accent)
 			}
-			b.set(mx+i, 0, s, fg, 0)
+			b.set(sx+i, 0, s, fg, 0)
 		}
+		i++
 	}
-	a.hot(Rect{mx, 0, 6, 1}, "Modalità base: semplice, con pulsanti e icone", func(Event) { a.setMode(false) })
-	a.hot(Rect{mx + 6, 0, 12, 1}, "Modalità avanzata: dettagli, git, tasti rapidi", func(Event) { a.setMode(true) })
+	a.hot(Rect{sx, 0, n1, 1}, T("Basic mode: simple, with buttons and icons"), func(Event) { a.setMode(false) })
+	a.hot(Rect{sx + n1, 0, n2, 1}, T("Advanced mode: details, git, shortcuts"), func(Event) { a.setMode(true) })
 
 	x := 1
 	avail := mx - 5
@@ -158,8 +203,8 @@ func (a *App) drawTabs() {
 			bg = t.hover
 		}
 		b.fill(r, bg)
-		b.text(x+1, 0, kindGlyph[KDir], t.fold, 0, 0)
-		b.text(x+4, 0, fit(a.locName(tb.pane().loc), w-7), fg, 0, 0)
+		a.tabIcon(x+1, tb)
+		b.text(x+4, 0, fit(a.tabName(tb), w-7), fg, 0, 0)
 		a.hot(r, "", func(ev Event) {
 			if ev.btn == "middle" {
 				a.closeTab(i)
@@ -167,7 +212,9 @@ func (a *App) drawTabs() {
 				a.setTab(i)
 			}
 		})
-		a.hots[len(a.hots)-1].drop = tb.pane().loc
+		if tb.stage == nil {
+			a.hots[len(a.hots)-1].drop = tb.pane().loc
+		}
 		if i == a.tab || a.over(r) {
 			c := Rect{x + w - 2, 0, 1, 1}
 			cf := t.dim
@@ -175,11 +222,11 @@ func (a *App) drawTabs() {
 				cf = t.red
 			}
 			b.set(c.x, 0, '×', cf, 0)
-			a.hot(c, "Chiudi scheda", func(Event) { a.closeTab(i) })
+			a.hot(c, T("Close tab"), func(Event) { a.closeTab(i) })
 		}
 		x += w
 	}
-	a.button(x, 0, "+", "Nuova scheda (Ctrl+T)", false, func(Event) { a.addTab(a.tabLoc()) })
+	a.button(x, 0, "@plus", T("New tab (Ctrl+T)"), false, func(Event) { a.addTab(a.tabLoc()) })
 }
 func (a *App) tabLoc() string {
 	if l := a.pane().loc; isReal(l) {
@@ -199,23 +246,35 @@ func (a *App) drawToolbar() {
 		return nil
 	}
 	x := 1
-	x = a.button(x, y, "◂", "Indietro (Alt+←)", false, cond(p.hp > 0, func(Event) { a.back(p, -1) }))
-	x = a.button(x, y, "▸", "Avanti (Alt+→)", false, cond(p.hp < len(p.hist)-1, func(Event) { a.back(p, 1) }))
-	x = a.button(x, y, "▴", "Cartella superiore (Backspace)", false, cond(p.loc != "/", func(Event) { a.up(p) }))
-	x = a.button(x, y, "↻", "Aggiorna (Ctrl+R)", false, func(Event) { a.sizes = map[string]int64{}; a.reload() })
+	x = a.button(x, y, "@left", T("Back (Alt+←)"), false, cond(p.hp > 0, func(Event) { a.back(p, -1) }))
+	x = a.button(x, y, "@right", T("Forward (Alt+→)"), false, cond(p.hp < len(p.hist)-1, func(Event) { a.back(p, 1) }))
+	x = a.button(x, y, "@up", T("Parent folder (Backspace)"), false, cond(p.loc != "/", func(Event) { a.up(p) }))
+	x = a.button(x, y, "@reload", T("Refresh (Ctrl+R)"), false, func(Event) { a.sizes = map[string]int64{}; a.reload() })
 	x++
 	sw := min(34, a.w/4)
 	pr := Rect{x, y, a.w - x - sw - 3, 1}
 	sr := Rect{a.w - sw - 1, y, sw, 1}
-	// percorso
+	// path
 	b.fill(pr, t.panel)
 	if a.input != nil && a.input.id == "path" {
 		a.input.draw(a, Rect{pr.x + 1, y, pr.w - 2, 1}, t.fg, t.panel)
 	} else {
-		a.hot(pr, "Clicca per scrivere un percorso (Ctrl+L)", func(Event) { a.editPath() })
+		a.hot(pr, T("Click to type a path (Ctrl+L)"), func(Event) { a.editPath() })
 		a.crumbs(p, pr)
 	}
-	// ricerca
+	// bookmark star at the end of the path
+	if isReal(p.loc) && (a.input == nil || a.input.id != "path") {
+		st := Rect{pr.x + pr.w - 3, y, 3, 1}
+		sc := t.dim
+		if contains(a.cfg.Bookmarks, p.loc) {
+			sc = cYellow
+		} else if a.over(st) {
+			sc = t.fg
+		}
+		a.mini(st.x, y, "star", sc)
+		a.hot(st, a.bookLabel(p.loc)+" (Ctrl+D)", func(Event) { a.toggleBookmark(p.loc) })
+	}
+	// search
 	sbg := t.panel
 	if a.over(sr) {
 		sbg = t.hover
@@ -227,19 +286,19 @@ func (a *App) drawToolbar() {
 		b.text(sr.x+1, y, "⌕", t.accent, 0, Bold)
 		a.input.draw(a, Rect{sr.x + 3, y, sr.w - 4, 1}, t.fg, t.hover)
 	} else {
-		s, c := "Cerca qui dentro", t.dim
+		s, c := T("Search in here"), t.dim
 		if p.query != "" {
 			s, c = p.query, t.fg
 		}
 		b.text(sr.x+3, y, fit(s, sr.w-6), c, 0, 0)
-		a.hot(sr, "Filtra qui; Invio cerca anche nelle sottocartelle (Ctrl+F)", func(Event) { a.startSearch() })
+		a.hot(sr, T("Filter here; Enter also searches the subfolders (Ctrl+F)"), func(Event) { a.startSearch() })
 	}
-	if p.query != "" || strings.HasPrefix(p.loc, "cerca:") {
+	if p.query != "" || strings.HasPrefix(p.loc, "search:") {
 		c := Rect{sr.x + sr.w - 2, y, 1, 1}
 		b.set(c.x, y, '×', t.dim, 0)
-		a.hot(c, "Chiudi la ricerca", func(Event) { a.endSearch() })
+		a.hot(c, T("Close the search"), func(Event) { a.endSearch() })
 	}
-	// azioni
+	// actions
 	y = 2
 	x = 1
 	tg := p.targets()
@@ -252,22 +311,22 @@ func (a *App) drawToolbar() {
 	}
 	real := isReal(p.loc)
 	if p.loc == lTrash {
-		x = a.button(x, y, "↶ Ripristina", "Rimette i file dov'erano", false, cond(some, func(Event) { a.doRestore(p.targets()) }))
-		x = a.button(x, y, "× Elimina per sempre", "", false, cond(some, func(Event) { a.doDelete(p.targets()) }))
-		x = a.button(x, y, "Svuota cestino", "", false, cond(len(p.all) > 0, func(Event) { a.emptyTrash() }))
+		x = a.button(x, y, T("↶ Restore"), T("Puts the files back where they were"), false, cond(some, func(Event) { a.doRestore(p.targets()) }))
+		x = a.button(x, y, T("× Delete forever"), "", false, cond(some, func(Event) { a.doDelete(p.targets()) }))
+		x = a.button(x, y, T("Empty trash"), "", false, cond(len(p.all) > 0, func(Event) { a.emptyTrash() }))
 	} else {
-		x = a.button(x, y, lab("+", "Nuova"), "Nuova cartella o file", false, cond(real, func(ev Event) { a.newMenu(ev) }))
-		x = a.button(x, y, lab("⧉", "Copia"), "Copia (Ctrl+C)", false, cond(some, func(Event) { a.doCopy(false) }))
-		x = a.button(x, y, lab("✂", "Taglia"), "Taglia (Ctrl+X)", false, cond(some && real, func(Event) { a.doCopy(true) }))
-		x = a.button(x, y, lab("▣", "Incolla"), "Incolla (Ctrl+V)", false, cond(len(a.clip) > 0 && real, func(Event) { a.doPaste() }))
-		x = a.button(x, y, lab("✎", "Rinomina"), "Rinomina (F2)", false, cond(some && !tg[0].arc, func(Event) { a.askRename() }))
-		x = a.button(x, y, lab("▟▙", "Cestina"), "Sposta nel cestino (Canc)", false, cond(some && !tg[0].arc, func(Event) { a.doTrash(paths(p.targets())) }))
+		x = a.button(x, y, lab("@plus", T("New")), T("New folder or file"), false, cond(real, func(ev Event) { a.newMenu(ev) }))
+		x = a.button(x, y, lab("@copy", T("Copy")), T("Copy (Ctrl+C)"), false, cond(some, func(Event) { a.doCopy(false) }))
+		x = a.button(x, y, lab("@cut", T("Cut")), T("Cut (Ctrl+X)"), false, cond(some && real, func(Event) { a.doCopy(true) }))
+		x = a.button(x, y, lab("@paste", T("Paste")), T("Paste (Ctrl+V)"), false, cond(len(a.clip) > 0 && real, func(Event) { a.doPaste() }))
+		x = a.button(x, y, lab("@rename", T("Rename")), T("Rename (F2)"), false, cond(some && !tg[0].arc, func(Event) { a.askRename() }))
+		x = a.button(x, y, lab("@trash", T("Delete")), T("Move to trash (Del)"), false, cond(some && !tg[0].arc, func(Event) { a.doTrash(paths(p.targets())) }))
 	}
-	x = a.button(x, y, lab("⟲", "Gira"), "Gira il file e guarda il retro (Tab)", false, cond(some, func(Event) { a.showCard(p, p.current(), true) }))
+	x = a.button(x, y, lab("@flip", T("Flip")), T("Flip the file and see its back (Tab)"), false, cond(some, func(Event) { a.showCard(p, p.current(), true) }))
 	if len(a.undo) > 0 {
-		x = a.button(x, y, "↶", "Annulla: "+a.undo[len(a.undo)-1].label+" (Ctrl+Z)", false, func(Event) { a.doUndo() })
+		x = a.button(x, y, "@undo", T("Undo: ")+a.undo[len(a.undo)-1].label+" (Ctrl+Z)", false, func(Event) { a.doUndo() })
 	}
-	// viste, da destra
+	// views, from the right
 	nv := len(viewNames)
 	if !a.cfg.Advanced {
 		nv = 5
@@ -276,18 +335,18 @@ func (a *App) drawToolbar() {
 	if a.cfg.Advanced {
 		vx -= 3
 	}
-	sortL := "↓ " + a.cfg.Sort
+	sortL := "↓ " + sortName(a.cfg.Sort)
 	if a.cfg.Desc {
-		sortL = "↑ " + a.cfg.Sort
+		sortL = "↑ " + sortName(a.cfg.Sort)
 	}
 	if sx := vx - strW(sortL) - 3; sx > x {
-		a.button(sx, y, sortL, "Ordina per…", false, func(ev Event) { a.sortMenu(ev.x, ev.y+1) })
+		a.button(sx, y, sortL, T("Sort by…"), false, func(ev Event) { a.sortMenu(ev.x, ev.y+1) })
 	}
 	for i := 0; i < nv; i++ {
-		vx = a.button(vx, y, viewGlyph[i], "Vista "+viewNames[i], p.view == View(i), func(Event) { a.setView(a.pane(), View(i)) })
+		vx = a.button(vx, y, viewGlyph[i], T("View: ")+cmdWord(viewNames[i]), p.view == View(i), func(Event) { a.setView(a.pane(), View(i)) })
 	}
 	if a.cfg.Advanced {
-		a.button(vx, y, "◨", "Affianca due cartelle (F3)", a.tabs[a.tab].split, func(Event) { a.toggleSplit() })
+		a.button(vx, y, "◨", T("Two folders side by side (F3)"), a.tabs[a.tab].split, func(Event) { a.toggleSplit() })
 	}
 }
 
@@ -325,7 +384,7 @@ func (a *App) crumbs(p *Pane, r Rect) {
 		tot += strW(s.name) + 3
 	}
 	skip := 0
-	for tot > r.w-3 && skip < len(segs)-1 {
+	for tot > r.w-6 && skip < len(segs)-1 {
 		tot -= strW(segs[skip].name) + 3
 		skip++
 	}
@@ -360,11 +419,11 @@ func (a *App) crumbs(p *Pane, r Rect) {
 		x += sr.w + 1
 	}
 	if p.loading || p.scanning {
-		a.spinner(r.x+r.w-3, r.y)
+		a.spinner(r.x+r.w-6, r.y)
 	}
 }
 
-// spinner: un foglietto che gira su sé stesso
+// spinner: a small sheet spinning on itself
 func (a *App) spinner(x, y int) {
 	f := []string{"▐█▌", "▐▌ ", " │ ", " ▐▌"}
 	i := int(a.now.UnixMilli()/110) % len(f)
@@ -392,7 +451,7 @@ func (a *App) drawSide(r Rect) {
 			break
 		}
 		if s.head {
-			if s.label == "Etichette" && y+3 > r.y+r.h {
+			if s.label == T("Tags") && y+3 > r.y+r.h {
 				break
 			}
 			if !tight && i > 0 {
@@ -422,17 +481,13 @@ func (a *App) drawSide(r Rect) {
 		if a.sideFocus == i {
 			b.set(rr.x+rr.w-2, rr.y, '◂', t.accent, 0)
 		}
-		gc := t.accent
 		if s.col != 0 {
-			gc = t.tag(s.label)
-		} else if s.loc == lTrash {
-			gc = t.dim
-		} else if s.bm {
-			gc = t.yellow
+			b.text(r.x+3, y, "●", t.tag(s.loc[4:]), 0, 0)
+		} else {
+			a.sideIcon(r.x+3, y, s)
 		}
-		b.text(r.x+3, y, s.glyph, gc, 0, 0)
 		fg := t.fg
-		if s.loc == "" {
+		if s.loc == "" || s.loc == lAddBook {
 			fg = t.dim
 		}
 		b.text(r.x+6, y, fit(s.label, r.w-9), fg, 0, 0)
@@ -441,7 +496,7 @@ func (a *App) drawSide(r Rect) {
 		}
 		tip := tilde(s.loc)
 		if s.loc == "" {
-			tip = "Collega " + s.dev
+			tip = T("Mount ") + s.dev
 		} else if !isReal(s.loc) {
 			tip = ""
 		}
@@ -459,6 +514,10 @@ func (a *App) openSide(s Side) {
 	a.sideFocus = -1
 	if s.loc == "" {
 		a.mount(s.dev, true)
+		return
+	}
+	if s.loc == lAddBook {
+		a.toggleBookmark(a.bookTarget())
 		return
 	}
 	a.goTo(a.pane(), s.loc, "jump")
@@ -483,7 +542,7 @@ func (a *App) bar(r Rect, v float64, c, bg Color) {
 	}
 }
 
-// ---- riquadro dei file
+// ---- file pane
 
 func (a *App) geometry(p *Pane, r Rect) {
 	keep := p.rects
@@ -550,7 +609,7 @@ func (a *App) drawPane(p *Pane, r Rect, active bool, side int) {
 	}
 	a.geometry(p, r)
 	split := a.tabs[a.tab].split
-	// scorrimento morbido
+	// smooth scrolling
 	horiz := p.view == VGallery
 	if p.follow && p.cur >= 0 && p.cur < len(p.items) {
 		if horiz {
@@ -582,7 +641,7 @@ func (a *App) drawPane(p *Pane, r Rect, active bool, side int) {
 		p.scroll += d * (1 - math.Exp(-a.dt*22))
 		a.again = true
 	}
-	// l'area intera riceve clic a vuoto, rotella e trascinamenti
+	// the whole area takes empty clicks, the wheel and drags
 	a.hots = append(a.hots, Hot{r: r, drop: p.loc, click: func(ev Event) { a.pressPane(p, side, ev) }, right: func(ev Event) { a.rightPane(p, side, ev) },
 		wheel: func(d int) {
 			if horiz || p.view == VMap {
@@ -616,7 +675,7 @@ func (a *App) drawPane(p *Pane, r Rect, active bool, side int) {
 		if len(p.items) == 0 && !p.loading && (p.tr == nil || p.tr.kind != "enter" || k > .6) {
 			a.drawEmpty(p, r)
 		}
-		if p.contentH > p.viewH && p.viewH > 0 { // barra di scorrimento
+		if p.contentH > p.viewH && p.viewH > 0 { // scroll bar
 			top := r.y + r.h - p.viewH
 			h := max(1, p.viewH*p.viewH/p.contentH)
 			y := int(p.scroll / float64(p.contentH-p.viewH) * float64(p.viewH-h))
@@ -645,7 +704,7 @@ func (a *App) drawPane(p *Pane, r Rect, active bool, side int) {
 }
 
 func (a *App) drawItems(p *Pane, clip Rect, k float64, active bool) {
-	b, t := a.buf, a.th
+	b := a.buf
 	tr := p.tr
 	first, last := 0, len(p.items)
 	if p.view != VMap && p.view != VGallery && p.ch > 0 {
@@ -656,7 +715,7 @@ func (a *App) drawItems(p *Pane, clip Rect, k float64, active bool) {
 		first = max(0, int(p.scroll)/p.cw-1)
 		last = min(last, (int(p.scroll)+p.area.w)/p.cw+2)
 	}
-	// 1. ciò che se ne va
+	// 1. what is leaving
 	if tr != nil {
 		if tr.here == nil {
 			tr.here = make(map[string]bool, len(p.items))
@@ -684,7 +743,7 @@ func (a *App) drawItems(p *Pane, clip Rect, k float64, active bool) {
 					a.drawItem(p, tr.oldV, o.e, -1, lerpRect(o.r, dst, e), 1-e*.9, active)
 				}
 			case "morph":
-				if !tr.here[o.e.path] { // cade via
+				if !tr.here[o.e.path] { // falls away
 					q := o.r
 					q.y += int(k * k * 4)
 					a.drawItem(p, tr.oldV, o.e, -1, q, 1-k, active)
@@ -692,7 +751,7 @@ func (a *App) drawItems(p *Pane, clip Rect, k float64, active bool) {
 			}
 		}
 	}
-	// 2. gli elementi presenti
+	// 2. the items that are here
 	for i := first; i < last; i++ {
 		e, r := p.items[i], p.place(i)
 		if p.view == VMap && (r.w < 1 || r.h < 1) {
@@ -736,7 +795,7 @@ func (a *App) drawItems(p *Pane, clip Rect, k float64, active bool) {
 			a.drawItem(p, p.view, e, i, q, al, active)
 		}
 	}
-	// 3. la cartella che si apre, sopra a tutto
+	// 3. the opening folder, above everything
 	if tr != nil && tr.kind == "enter" && k < .75 {
 		o := tr.origin
 		w, h := 12, 6
@@ -754,29 +813,14 @@ func (a *App) drawItems(p *Pane, clip Rect, k float64, active bool) {
 			cy = o.y + (h-int(grow*3))/2
 		}
 		b.within(clip, 1-easeInOut((k-.4)/.35), func() {
-			b.blit(cx-w/2, cy-h/2, folderArt(w, h, op, t.fold, t.paper, !tr.empty))
+			a.lay(cx-w/2, cy-h/2, a.icon(&Entry{path: tr.path, isDir: true, kind: KDir, nItems: map[bool]int{true: 0, false: 1}[tr.empty], look: tr.look}, parseLook(tr.look), w, h, op))
 		})
 	}
 }
 
 var iconSizes = [][2]int{{8, 4}, {10, 5}, {14, 7}, {22, 10}}
 
-func (a *App) art(p *Pane, e *Entry, w, h int, open float64) *Pix {
-	t := a.th
-	if e.isDir {
-		o := math.Round(open*20) / 20
-		full := e.nItems != 0
-		return a.cachePix(fmt.Sprintf("d:%s:%d:%d:%v:%v", t.id, w, h, o, full), func() *Pix { return folderArt(w, h, o, t.fold, t.paper, full) })
-	}
-	if !e.arc && e.trash == nil && (e.kind == KImage || e.kind == KVideo || e.kind == KPDF) && e.size < 60<<20 {
-		if pv := a.preview(e); pv.ready && pv.img != nil {
-			return a.imgPix(e.path, pv.img, w, h, false)
-		}
-	}
-	return a.cachePix(fmt.Sprintf("f:%s:%d:%d:%d", t.id, e.kind, w, h), func() *Pix { return fileArt(e.kind, w, h, t) })
-}
-
-// apertura della cartella: socchiusa al passaggio del mouse, spalancata quando ci trascini sopra qualcosa
+// folder opening: ajar under the mouse, wide open when something is dragged over it
 func (a *App) openness(e *Entry, cur, hov bool) float64 {
 	if !e.isDir {
 		return 0
@@ -836,7 +880,7 @@ func (a *App) drawItem(p *Pane, v View, e *Entry, i int, r Rect, alpha float64, 
 	if drop {
 		bg = mix(t.bg, t.accent, .5)
 	}
-	if f, ok := a.flash[e.path]; ok { // appena arrivato: un lampo
+	if f, ok := a.flash[e.path]; ok { // just arrived: a flash
 		z := 1 - clamp01(a.now.Sub(f).Seconds()/1.1)
 		base := bg
 		if base == 0 {
@@ -870,15 +914,16 @@ func (a *App) itemIcon(p *Pane, e *Entry, r Rect, bg, name Color, cur, sel, hov 
 		b.fill(in, bg)
 	}
 	ix := r.x + (r.w+1-z[0])/2
-	b.blit(ix, r.y, a.art(p, e, z[0], z[1], a.openness(e, cur, hov)))
-	if x := e.ext(); x != "" && len(x) <= 5 {
-		pg := map[Kind]bool{KText: true, KCode: true, KConfig: true, KPDF: true, KDoc: true, KSheet: true, KSlides: true, KFont: true, KOther: true}
-		if pv := a.pv[e.path]; pg[e.kind] && !(pv != nil && pv.img != nil && e.kind == KPDF) {
-			row := r.y + int(math.Round(float64(z[1])*.77-.5))
-			c := t.kind(e.kind)
-			s := strings.ToUpper(x)
-			b.text(ix+(z[0]-strW(s))/2, row, s, onColor(c), 0, Bold)
+	a.lay(ix, r.y, a.art(p, e, z[0], z[1], a.openness(e, cur, hov)))
+	lk := a.lookOf(e)
+	if pv := a.pv[e.path]; a.hasBand(e, lk) && !(lk.sym == "" && pv != nil && pv.img != nil && thumbable(e)) {
+		c := lk.color
+		if c == 0 {
+			c = a.kindCol(e.kind)
 		}
+		x := strings.ToUpper(e.ext())
+		row := r.y + int(math.Round(float64(z[1])*.77-.5))
+		b.text(ix+(z[0]-strW(x))/2, row, x, onColor(c), 0, Bold)
 	}
 	ny := r.y + z[1]
 	for i, l := range wrapName(e.name, in.w-2, lines) {
@@ -938,18 +983,18 @@ func (a *App) columns(p *Pane, w int) (cols []column, nameW int) {
 	}
 	noted := !isReal(p.loc) && !strings.HasPrefix(p.loc, "arc:")
 	if noted {
-		add(column{"note", "Posizione", max(14, w*34/100), false}, 50)
+		add(column{"note", T("Location"), max(14, w*34/100), false}, 50)
 	}
-	add(column{"dimensione", "Dimensione", 12, true}, 34)
-	add(column{"data", "Modificato", 14, false}, 52)
+	add(column{"size", T("Size"), 12, true}, 34)
+	add(column{"date", T("Modified"), 14, false}, 52)
 	if a.cfg.Advanced {
 		if !noted {
-			add(column{"perm", "Permessi", 11, false}, 74)
-			add(column{"own", "Proprietario", 13, false}, 96)
+			add(column{"perm", T("Permissions"), 11, false}, 74)
+			add(column{"own", T("Owner"), 13, false}, 96)
 		}
-		add(column{"tipo", "Tipo", 15, false}, 116)
+		add(column{"type", T("Kind"), 15, false}, 116)
 	} else {
-		add(column{"tipo", "Tipo", 18, false}, 74)
+		add(column{"type", T("Kind"), 18, false}, 74)
 	}
 	nameW = w - 3
 	for _, c := range cols {
@@ -980,11 +1025,11 @@ func (a *App) drawHeader(p *Pane, r Rect) {
 		} else {
 			b.text(x, r.y, fit(s, w), fg, 0, 0)
 		}
-		if id == "nome" || id == "dimensione" || id == "data" || id == "tipo" {
-			a.hot(hr, "Ordina per "+id, func(Event) { a.setSort(id) })
+		if id == "name" || id == "size" || id == "date" || id == "type" {
+			a.hot(hr, T("Sort by ")+strings.ToLower(label), func(Event) { a.setSort(id) })
 		}
 	}
-	h(r.x+5, nw-3, "nome", "Nome", false)
+	h(r.x+5, nw-3, "name", T("Name"), false)
 	x := r.x + 3 + nw
 	for _, c := range cols {
 		h(x, c.w, c.id, c.label, c.right)
@@ -999,13 +1044,13 @@ func (a *App) sizeText(e *Entry) string {
 		}
 		switch {
 		case a.sizing[e.path]:
-			return "calcolo…"
+			return T("counting…")
 		case e.nItems == -2:
-			return "protetta"
+			return T("protected")
 		case e.nItems < 0:
 			return ""
 		}
-		return plural(e.nItems, "voce", "voci")
+		return plural(e.nItems, T("entry"), T("entries"))
 	}
 	return human(e.size)
 }
@@ -1037,11 +1082,7 @@ func (a *App) itemRow(p *Pane, v View, e *Entry, r Rect, bg, name Color, cur, se
 		x += 2
 		nw -= 2 + e.depth*2
 	}
-	gl, gc := kindGlyph[e.kind], t.kind(e.kind)
-	if op := a.openness(e, cur, hov); op > .45 {
-		gl = "▙▞"
-	}
-	b.text(x, r.y, gl, gc, 0, 0)
+	a.miniItem(x, r.y, e, a.openness(e, cur, hov) > .45)
 	x += 3
 	nw -= 4
 	badge := 0
@@ -1077,18 +1118,18 @@ func (a *App) itemRow(p *Pane, v View, e *Entry, r Rect, bg, name Color, cur, se
 	for _, c := range cols {
 		s, fg := "", t.dim
 		switch c.id {
-		case "dimensione":
+		case "size":
 			s = a.sizeText(e)
 			if !e.isDir && e.size > 100e6 {
 				fg = t.orange
 			}
-		case "data":
+		case "date":
 			s = when(e.mtime)
 			if a.now.Sub(e.mtime).Hours() < 24 {
 				fg = mix(t.dim, t.green, .7)
 			}
-		case "tipo":
-			s = kindNames[e.kind]
+		case "type":
+			s = T(kindNames[e.kind])
 		case "note":
 			s = e.note
 		case "own":
@@ -1125,7 +1166,7 @@ func (a *App) itemStrip(p *Pane, e *Entry, r Rect, bg, name Color, cur bool) {
 	if bg != 0 {
 		b.fill(Rect{r.x, r.y, r.w - 1, r.h}, bg)
 	}
-	b.blit(r.x+(r.w-1-8)/2, r.y, a.art(p, e, 8, 4, a.openness(e, cur, a.over(r))))
+	a.lay(r.x+(r.w-1-8)/2, r.y, a.art(p, e, 8, 4, a.openness(e, cur, a.over(r))))
 	b.center(Rect{r.x, 0, r.w - 1, 1}, r.y+4, fitName(e.name, r.w-2), name, 0, 0)
 	if cur {
 		for x := r.x; x < r.x+r.w-1; x++ {
@@ -1155,7 +1196,7 @@ func (a *App) drawGalleryTop(p *Pane, k float64) {
 	a.hot(Rect{r.x, r.y, r.w, h}, "", func(Event) { a.showCard(p, e, false) })
 }
 
-// bigPreview disegna immagine, testo o elenco dentro un riquadro. Restituisce il numero di righe disponibili.
+// bigPreview draws an image, text or a listing inside a box. Returns the number of lines available.
 func (a *App) bigPreview(e *Entry, r Rect, scroll int) int {
 	b, t := a.buf, a.th
 	pv := a.preview(e)
@@ -1164,8 +1205,7 @@ func (a *App) bigPreview(e *Entry, r Rect, scroll int) int {
 		return 0
 	}
 	if pv.img != nil {
-		px := a.imgPix(e.path, pv.img, r.w, r.h, false)
-		b.blit(r.x, r.y, px)
+		a.lay(r.x, r.y, a.imgPix(e.path, a.sharp(e, pv.img, r), r.w, r.h))
 		return 0
 	}
 	if len(pv.lines) > 0 {
@@ -1179,6 +1219,9 @@ func (a *App) bigPreview(e *Entry, r Rect, scroll int) int {
 			}
 			cx := x
 			for _, s := range pv.lines[i+scroll] {
+				if s.e != nil && cx+2 < r.x+r.w {
+					a.miniItem(cx, r.y+i, s.e, false)
+				}
 				at := uint8(0)
 				if s.b {
 					at = Bold
@@ -1195,7 +1238,7 @@ func (a *App) bigPreview(e *Entry, r Rect, scroll int) int {
 	h := min(w/2, r.h-2-len(pv.info))
 	if h > 3 {
 		w = h * 2
-		b.blit(r.x+(r.w-w)/2, r.y+(r.h-h-2-len(pv.info))/2, a.art(nil, e, w, h, .4))
+		a.lay(r.x+(r.w-w)/2, r.y+(r.h-h-2-len(pv.info))/2, a.art(nil, e, w, h, .4))
 	}
 	y := r.y + (r.h+max(0, h)-len(pv.info))/2
 	if pv.err != "" {
@@ -1238,7 +1281,7 @@ func (a *App) drawMillerSides(p *Pane, k float64) {
 		if bg != 0 {
 			b.fill(Rect{rr.x + 1, rr.y, rr.w - 1, 1}, bg)
 		}
-		b.text(rr.x+2, rr.y, kindGlyph[e.kind], t.kind(e.kind), 0, 0)
+		a.miniItem(rr.x+2, rr.y, e, e.path == p.loc)
 		b.text(rr.x+5, rr.y, fitName(e.name, rr.w-6), fg, 0, 0)
 		a.hot(rr, "", func(Event) {
 			if e.isDir {
@@ -1255,7 +1298,7 @@ func (a *App) drawMillerSides(p *Pane, k float64) {
 	if e := p.current(); e != nil && p.tr == nil {
 		pr := Rect{mid + 2, r.y, r.x + r.w - mid - 3, r.h}
 		if e.isDir {
-			a.hot(pr, "Entra in "+e.name, func(Event) { a.openEntry(p, e) })
+			a.hot(pr, T("Go into ")+e.name, func(Event) { a.openEntry(p, e) })
 		} else {
 			a.hot(pr, "", func(Event) { a.showCard(p, e, false) })
 		}
@@ -1263,7 +1306,7 @@ func (a *App) drawMillerSides(p *Pane, k float64) {
 	}
 }
 
-// ---- mappa dello spazio
+// ---- space map
 
 func (a *App) weight(e *Entry) float64 {
 	if e.isDir {
@@ -1291,7 +1334,7 @@ func (a *App) squarify(p *Pane, r Rect) {
 		tot = float64(len(l))
 	}
 	sort.SliceStable(l, func(i, j int) bool { return l[i].w > l[j].w })
-	// lavora in unità quadrate: una cella è alta il doppio
+	// works in square units: a cell is twice as tall as wide
 	x, y, w, h := float64(r.x), float64(r.y)*2, float64(r.w), float64(r.h)*2
 	scale := w * h / math.Max(1, tot)
 	for len(l) > 0 && w > .5 && h > .5 {
@@ -1340,7 +1383,7 @@ func (a *App) itemMap(p *Pane, e *Entry, r Rect, cur, hov, sel bool) {
 		return
 	}
 	base := t.kind(e.kind)
-	if e.isDir { // ogni cartella ha la sua tinta, stabile per nome
+	if e.isDir { // every folder has its own hue, stable by name
 		h := 0
 		for _, x := range e.name {
 			h = h*31 + int(x)
@@ -1359,7 +1402,7 @@ func (a *App) itemMap(p *Pane, e *Entry, r Rect, cur, hov, sel bool) {
 		in.w--
 	}
 	b.fill(in, c)
-	if r.h > 1 { // sottile fuga fra i riquadri
+	if r.h > 1 { // thin gap between tiles
 		for x := in.x; x < in.x+in.w; x++ {
 			b.set(x, in.y+in.h-1, '▁', t.bg, c)
 		}
@@ -1382,34 +1425,34 @@ func (a *App) drawEmpty(p *Pane, r Rect) {
 	b, t := a.buf, a.th
 	w, h := 18, 9
 	y := r.y + (r.h-h-3)/2
-	msg, sub := "Cartella vuota", "Trascina qui dei file, oppure premi + Nuova"
+	msg, sub := T("Empty folder"), T("Drag some files here, or press + New")
 	switch {
 	case p.scanning:
-		msg, sub = "Sto cercando…", plural(p.scanned, "elemento esaminato", "elementi esaminati")
+		msg, sub = T("Searching…"), plural(p.scanned, T("item scanned"), T("items scanned"))
 		a.spinner(r.x+r.w/2, y+h/2)
-	case strings.HasPrefix(p.loc, "cerca:"):
-		msg, sub = "Nessun risultato", "Prova con meno parole, o parti da una cartella più in alto"
-	case strings.HasPrefix(p.loc, "doppi:"):
-		msg, sub = "Nessun doppione", "Ogni file qui dentro è unico"
+	case strings.HasPrefix(p.loc, "search:"):
+		msg, sub = T("No results"), T("Try fewer words, or start from a folder higher up")
+	case strings.HasPrefix(p.loc, "dupes:"):
+		msg, sub = T("No duplicates"), T("Every file in here is unique")
 	case p.query != "":
-		msg, sub = "Niente qui con “"+p.query+"”", "Premi Invio per cercare anche nelle sottocartelle"
+		msg, sub = T("Nothing here with “")+p.query+"”", T("Press Enter to search the subfolders too")
 	case p.loc == lTrash:
-		msg, sub = "Il cestino è vuoto", ""
+		msg, sub = T("The trash is empty"), ""
 	case p.loc == lRecent:
-		msg, sub = "Ancora niente", "I file che apri compariranno qui"
+		msg, sub = T("Nothing yet"), T("The files you open will show up here")
 	case strings.HasPrefix(p.loc, "tag:"):
-		msg, sub = "Nessun file con questa etichetta", "Tasto destro su un file, poi Etichette"
+		msg, sub = T("No file has this tag"), T("Right click a file, then Tags")
 	case len(p.all) > 0:
-		msg, sub = "Solo file nascosti", "Mostrali con /nascosti"
+		msg, sub = T("Only hidden files"), T("Show them with /hidden")
 	}
 	if y > r.y && !p.scanning {
-		b.blit(r.x+(r.w-w)/2, y, folderArt(w, h, .8, mix(t.bg, t.fold, .45), t.paper, false))
+		a.lay(r.x+(r.w-w)/2, y, a.folderPic(w, h, .8, mix(t.bg, a.kindCol(KDir), .55), false, ""))
 	}
 	b.center(r, max(r.y+1, y+h+1), msg, t.fg, 0, Bold)
 	b.center(r, max(r.y+2, y+h+2), sub, t.dim, 0, 0)
 }
 
-// ---- pannello laterale con le informazioni
+// ---- side panel with the information
 
 func (a *App) drawInfo(r Rect) {
 	b, t := a.buf, a.th
@@ -1427,7 +1470,7 @@ func (a *App) drawInfo(r Rect) {
 	}
 	in := r.inset(2, 1)
 	ph := min(12, r.h/3)
-	// il riquadro dell'anteprima si gira quando cambi file
+	// the preview flips when the file changes
 	face := func(x *Entry) *Buf {
 		f := newBuf(in.w, ph, t.panel)
 		if x != nil {
@@ -1435,7 +1478,7 @@ func (a *App) drawInfo(r Rect) {
 			a.buf = f
 			if x.isDir || x.kind == KText || x.kind == KCode || x.kind == KConfig {
 				w := min(in.w, ph*2)
-				f.blit((in.w-w)/2, 0, a.art(p, x, w, ph, .5))
+				a.lay((in.w-w)/2, 0, a.art(p, x, w, ph, .5))
 			} else {
 				a.bigPreview(x, Rect{0, 0, in.w, ph}, 0)
 			}
@@ -1450,13 +1493,13 @@ func (a *App) drawInfo(r Rect) {
 		f := face(e)
 		b.flipDraw(f, f, float64(in.x)+float64(in.w)/2, float64(in.y)+float64(ph)/2, 0, 1)
 	}
-	a.hot(Rect{in.x, in.y, in.w, ph}, "Ingrandisci", func(Event) { a.showCard(p, e, false) })
+	a.hot(Rect{in.x, in.y, in.w, ph}, T("Enlarge"), func(Event) { a.showCard(p, e, false) })
 	y := in.y + ph + 1
 	for _, l := range wrapName(e.name, in.w, 2) {
 		b.text(in.x, y, l, t.fg, 0, Bold)
 		y++
 	}
-	b.text(in.x, y, kindNames[e.kind], t.dim, 0, 0)
+	b.text(in.x, y, T(kindNames[e.kind]), t.dim, 0, 0)
 	y += 2
 	row := func(k, v string) {
 		if v == "" || y >= r.y+r.h-1 {
@@ -1471,24 +1514,24 @@ func (a *App) drawInfo(r Rect) {
 		for _, x := range p.targets() {
 			s += int64(a.weight(x))
 		}
-		row("Selezione", plural(n, "elemento", "elementi"))
-		row("In tutto", human(s))
+		row(T("Selection"), plural(n, T("item"), T("items")))
+		row(T("Total"), human(s))
 		y++
 	}
-	row("Dimensione", a.sizeText(e))
-	row("Modificato", when(e.mtime))
+	row(T("Size"), a.sizeText(e))
+	row(T("Modified"), when(e.mtime))
 	if e.trash == nil && !e.arc {
-		row("Permessi", permString(e.mode)[1:]+" "+octal(e.mode))
-		row("Di", idName(e.uid, false)+":"+idName(e.gid, true))
+		row(T("Permissions"), permString(e.mode)[1:]+" "+octal(e.mode))
+		row(T("Of"), idName(e.uid, false)+":"+idName(e.gid, true))
 	}
 	if e.isLink {
-		row("Punta a", e.target)
+		row(T("Points to"), e.target)
 	}
 	if e.note != "" {
-		row("Dove", e.note)
+		row(T("Where"), e.note)
 	}
 	if p.git != nil && p.git.branch != "" {
-		row("Ramo git", p.git.branch)
+		row(T("Git branch"), p.git.branch)
 	}
 	if pv := a.pv[e.path]; pv != nil {
 		for _, l := range pv.info {
@@ -1505,7 +1548,7 @@ func (a *App) drawInfo(r Rect) {
 			}
 			hr := Rect{x, y, 2, 1}
 			b.text(x, y, g, t.tag(n), 0, 0)
-			a.hot(hr, "Etichetta "+n, func(Event) { a.toggleTag(p.targets(), n) })
+			a.hot(hr, T("Tag ")+T(n), func(Event) { a.toggleTag(p.targets(), n) })
 			x += 3
 		}
 		y += 2
@@ -1517,7 +1560,7 @@ func (a *App) drawInfo(r Rect) {
 	}
 }
 
-// ---- piede
+// ---- footer
 
 func (a *App) drawStatus() {
 	b, t := a.buf, a.th
@@ -1525,7 +1568,7 @@ func (a *App) drawStatus() {
 	r := Rect{0, y, a.w, 1}
 	b.fill(r, t.panel)
 	p := a.pane()
-	x := a.button(0, y, "/ comandi", "Scrivi / per cercare un comando", false, func(Event) { a.openCmd("/") })
+	x := a.button(0, y, T("/ commands"), T("Type / to look for a command"), false, func(Event) { a.openCmd("/") })
 	x++
 	var s string
 	nd, nf := 0, 0
@@ -1544,21 +1587,21 @@ func (a *App) drawStatus() {
 		for _, e := range tg {
 			ss += int64(a.weight(e))
 		}
-		s = fmt.Sprintf("%s, %s", plural(len(tg), "selezionato", "selezionati"), human(ss))
+		s = fmt.Sprintf("%s, %s", plural(len(tg), T("selected"), T("selected")), human(ss))
 	} else {
-		s = fmt.Sprintf("%s, %s", plural(nd, "cartella", "cartelle"), plural(nf, "file", "file"))
+		s = fmt.Sprintf("%s, %s", plural(nd, T("folder"), T("folders")), plural(nf, T("file"), T("files")))
 		if nf > 0 {
 			s += " (" + human(sz) + ")"
 		}
 	}
 	if p.scanning {
-		s += ", cerco… " + thousands(int64(p.scanned))
+		s += T(", searching… ") + thousands(int64(p.scanned))
 	}
 	x = b.text(x, y, s, t.fg, 0, 0) + 2
 	if p.git != nil && p.git.branch != "" {
 		c, g := t.green, "⎇ "+p.git.branch
 		if p.git.dirty > 0 {
-			c, g = t.yellow, fmt.Sprintf("⎇ %s, %s", p.git.branch, plural(p.git.dirty, "modifica", "modifiche"))
+			c, g = t.yellow, fmt.Sprintf("⎇ %s, %s", p.git.branch, plural(p.git.dirty, T("change"), T("changes")))
 		}
 		x = b.text(x, y, g, c, 0, 0) + 2
 	}
@@ -1566,14 +1609,14 @@ func (a *App) drawStatus() {
 		b.text(x, y, " "+a.typed+" ", onColor(t.accent), t.accent, Bold)
 		a.again = true
 	}
-	// destra: spazio libero e operazioni
+	// right: free space and tasks
 	rx := a.w - 1
 	loc := p.loc
 	if !isReal(loc) {
 		loc = home
 	}
 	if tot, free := a.space(loc); tot > 0 && a.w > 90 {
-		s := human(int64(free)) + " liberi"
+		s := human(int64(free)) + T(" free")
 		rx = b.right(rx, y, s, t.dim, 0, 0) - 13
 		a.bar(Rect{rx, y, 12, 1}, 1-float64(free)/float64(tot), t.accent, 0)
 		rx -= 2
@@ -1590,7 +1633,7 @@ func (a *App) drawStatus() {
 		f := a.spring("task", act.frac(), 10)
 		s := act.title
 		if n > 1 {
-			s = plural(n, "operazione", "operazioni")
+			s = plural(n, T("task"), T("tasks"))
 		}
 		s = fit(s, 40)
 		tr := Rect{rx - strW(s) - 20, y, strW(s) + 20, 1}
@@ -1598,21 +1641,21 @@ func (a *App) drawStatus() {
 		b.text(tr.x+1, y, s, t.fg, 0, 0)
 		a.bar(Rect{tr.x + strW(s) + 3, y, 10, 1}, min(.899, f), t.green, 0)
 		b.text(tr.x+strW(s)+14, y, fmt.Sprintf("%3d%%", int(f*100)), t.fg, 0, 0)
-		a.hot(tr, "Mostra le operazioni", func(Event) { a.push(&Tasks{}) })
+		a.hot(tr, T("Show the tasks"), func(Event) { a.push(&Tasks{}) })
 		a.again = true
 	} else {
 		delete(a.springs, "task")
 		if a.cfg.Advanced && a.w > 120 {
-			b.right(rx, y, "Spazio guarda  Tab gira  ? tasti", t.dim, 0, 0)
+			b.right(rx, y, T("Space looks  Tab flips  ? keys"), t.dim, 0, 0)
 		} else if a.w > 120 {
-			b.right(rx, y, "Spazio guarda  Tab gira il file", t.dim, 0, 0)
+			b.right(rx, y, T("Space looks  Tab flips the file"), t.dim, 0, 0)
 		}
 	}
 }
 
 func (a *App) drawToasts() {
 	b, t := a.buf, a.th
-	y := a.h - 3
+	y := a.h - 3 - a.panelH()
 	keep := a.toasts[:0]
 	for _, n := range a.toasts {
 		if a.now.Sub(n.start).Seconds() < n.life {
@@ -1664,30 +1707,41 @@ func (a *App) drawDrag() {
 	b, t := a.buf, a.th
 	w, h := 8, 4
 	x, y := a.mx+1, a.my
-	b.within(b.clip, .85, func() { b.blit(x, y, a.art(d.from, d.e, w, h, .2)) })
+	b.within(b.clip, .85, func() { a.lay(x, y, a.art(d.from, d.e, w, h, .2)) })
 	if n := len(d.paths); n > 1 {
 		b.text(x+w-1, y, fmt.Sprintf(" %d ", n), onColor(t.red), t.red, Bold)
 	}
-	s := "Lascia su una cartella"
+	s := T("Drop it on a folder")
 	c := t.hover
 	if d.over != "" {
 		c = t.accent
-		v := "Sposta in "
+		v := T("Move to ")
 		if d.ctrl || d.arc {
-			v = "Copia in "
+			v = T("Copy to ")
 		}
 		s = v + a.locName(d.over)
 		if d.over == lTrash {
-			s = "Sposta nel cestino"
+			s = T("Move to trash")
 		}
 		if !d.ctrl && !d.arc && d.over != lTrash {
-			s += " (Ctrl copia)"
+			s += T(" (Ctrl copies)")
 		}
 	}
 	b.text(min(x, a.w-strW(s)-3), min(a.h-1, y+h), " "+s+" ", onColor(c), c, 0)
 }
 
 func (a *App) drawTip() {
+	if a.grab != nil {
+		if a.grabText != "" {
+			s := " " + a.grabText + " "
+			y := a.grab.r.y - 1
+			if y < 0 {
+				y = a.grab.r.y + 1
+			}
+			a.buf.text(max(0, min(a.mx-strW(s)/2, a.w-strW(s))), y, s, onColor(a.th.accent), a.th.accent, 0)
+		}
+		return
+	}
 	if a.drag != nil || a.press != nil || a.now.Sub(a.moveAt).Milliseconds() < 550 {
 		if a.now.Sub(a.moveAt).Milliseconds() < 550 {
 			a.again = true
@@ -1714,4 +1768,48 @@ func (a *App) drawTip() {
 		a.buf.text(x, y, s, a.th.ink, a.th.paper, 0)
 		return
 	}
+}
+
+func miniSym(e *Entry) string {
+	if e.isDir {
+		return "archive"
+	}
+	if s := kindSym[e.kind]; s != "" && s != "text" && s != "question" {
+		return s
+	}
+	return "document"
+}
+
+func sortName(id string) string {
+	return T(map[string]string{"name": "Name", "size": "Size", "date": "Date", "type": "Kind"}[id])
+}
+
+// sideIcon: every place has its own icon, bookmarks take the one of their folder.
+func (a *App) sideIcon(x, y int, s Side) {
+	sym, col := s.sym, Color(0)
+	if isReal(s.loc) && s.dev == "" {
+		lk := parseLook(s.look)
+		if l, ok := a.cfg.Looks[s.loc]; ok {
+			lk = parseLook(l)
+		}
+		if s.bm {
+			if f := folderNames[strings.ToLower(filepath.Base(s.loc))]; f != "" {
+				sym = f
+			}
+			col = hashCol(s.loc)
+		}
+		if lk.sym != "" {
+			sym, col = lk.sym, 0
+		}
+		if lk.color != 0 {
+			col = lk.color
+		}
+	}
+	if s.loc == "" {
+		col = a.th.dim
+	}
+	if a.cfg.SideMono {
+		col = a.th.accent
+	}
+	a.mini(x, y, sym, col)
 }

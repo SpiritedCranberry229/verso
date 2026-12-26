@@ -1,0 +1,75 @@
+package main
+
+import (
+	"os"
+	"strings"
+)
+
+// The interface is written in English; other languages are catalogues from the
+// English text to the translated one. A missing entry simply stays in English.
+var lang string // "en" or "it", what is really in use
+
+func T(s string) string {
+	if lang == "it" {
+		if x, ok := italian[s]; ok {
+			return x
+		}
+	}
+	return s
+}
+
+// systemLang reads the language of the desktop session.
+func systemLang() string {
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			if l := os.Getenv("LANGUAGE"); l != "" && v != "C" && v != "POSIX" {
+				v = l
+			}
+			if strings.HasPrefix(v, "it") {
+				return "it"
+			}
+			return "en"
+		}
+	}
+	return "en"
+}
+
+func setLang(s string) {
+	if s != "en" && s != "it" {
+		s = systemLang()
+	}
+	lang = s
+}
+
+// Up to 1.1 verso spoke only Italian, identifiers in the configuration included.
+var oldIDs = map[string]string{
+	"nome": "name", "dimensione": "size", "data": "date", "tipo": "type",
+	"inchiostro": "ink", "carta": "paper", "brezza": "breeze", "fosforo": "phosphor",
+}
+
+func newID(s string) string {
+	if n, ok := oldIDs[s]; ok {
+		return n
+	}
+	return s
+}
+
+func newLoc(s string) string {
+	for _, p := range [][2]string{{"cestino:", "trash:"}, {"recenti:", "recent:"}, {"cerca:", "search:"}, {"doppi:", "dupes:"}} {
+		if r, ok := strings.CutPrefix(s, p[0]); ok {
+			return p[1] + r
+		}
+	}
+	return s
+}
+
+// Tags are stored on files under the name of the language in use, and
+// recognised in both, so changing language never loses one.
+func tagID(s string) string {
+	for _, t := range tagNames {
+		if strings.EqualFold(s, t) || strings.EqualFold(s, italian[t]) {
+			return t
+		}
+	}
+	return s
+}

@@ -13,22 +13,22 @@ import (
 	"time"
 )
 
-// Card è il foglio: davanti l'anteprima, dietro una cartolina con i dettagli.
+// Card is the sheet: the preview in front, a postcard with the details on the back.
 type Card struct {
 	p        *Pane
 	e        *Entry
 	from     Rect
-	start    time.Time // apertura o chiusura
+	start    time.Time // opening or closing
 	closing  bool
 	ang0     float64
 	ang1     float64
 	turn     time.Time
-	slide    int // direzione quando si passa al file successivo
+	slide    int // direction when moving to the next file
 	slideAt  time.Time
 	old      *Entry
 	scroll   int
 	lines    int
-	focus    int // casella dei permessi, -1 = nessuna
+	focus    int // permission box, -1 = none
 	birth    time.Time
 	atime    time.Time
 	sum      string
@@ -168,7 +168,7 @@ func (c *Card) draw(a *App) {
 		}
 	}
 	settled := k >= 1 && sl >= 1 && math.Abs(ang-c.ang1) < .002
-	// le due facce vengono disegnate a parte e poi proiettate
+	// the two faces are drawn apart and then projected
 	face := func(back bool, x *Entry) *Buf {
 		f := newBuf(w, h, t.panel)
 		ob, oh := a.buf, a.hots
@@ -195,7 +195,7 @@ func (c *Card) draw(a *App) {
 	x, y := fx+(cx-fx)*e, fy+(cy-fy)*e
 	if settled {
 		b.shadow(c.r)
-		a.hot(c.r, "", func(Event) {}) // i clic sul foglio non lo chiudono
+		a.hot(c.r, "", func(Event) {}) // clicks on the sheet do not close it
 	}
 	cos := math.Cos(ang)
 	if c.old != nil {
@@ -215,11 +215,11 @@ func (c *Card) drawFront(a *App, e *Entry) {
 	W, H := b.w, b.h
 	b.fill(Rect{0, 0, W, 1}, t.kind(e.kind))
 	on := onColor(t.kind(e.kind))
-	b.text(2, 0, kindGlyph[e.kind], on, 0, Bold)
+	a.mini(2, 0, miniSym(e), on)
 	b.text(5, 0, fitName(e.name, W-20), on, 0, Bold)
 	x := W - 3
 	b.set(x, 0, '×', on, 0)
-	a.hot(Rect{x - 1, 0, 3, 1}, "Chiudi (Esc)", func(Event) { c.close(a) })
+	a.hot(Rect{x - 1, 0, 3, 1}, T("Close (Esc)"), func(Event) { c.close(a) })
 	area := Rect{2, 2, W - 4, H - 5}
 	a.hot(Rect{0, 1, W, H - 3}, "", func(Event) { c.flip(a) })
 	a.hots[len(a.hots)-1].wheel = func(d int) { c.scrollBy(d * 3) }
@@ -232,12 +232,12 @@ func (c *Card) drawFront(a *App, e *Entry) {
 	}
 	y := H - 2
 	x = 1
-	x = a.button(x, y, "⟲ Gira", "Guarda il retro (Tab)", true, func(Event) { c.flip(a) }) + 1
+	x = a.button(x, y, T("⟲ Flip"), T("See the back (Tab)"), true, func(Event) { c.flip(a) }) + 1
 	if !e.arc && e.trash == nil {
-		x = a.button(x, y, "Apri", "Invio", false, func(Event) { c.open(a) })
+		x = a.button(x, y, T("Open"), T("Enter"), false, func(Event) { c.open(a) })
 	}
-	x = a.button(x, y, "◂", "Precedente", false, func(Event) { c.step(a, -1) })
-	x = a.button(x, y, "▸", "Successivo", false, func(Event) { c.step(a, 1) })
+	x = a.button(x, y, "◂", T("Previous"), false, func(Event) { c.step(a, -1) })
+	x = a.button(x, y, "▸", T("Next"), false, func(Event) { c.step(a, 1) })
 	s := a.sizeText(e)
 	if s != "" {
 		s += ", "
@@ -257,9 +257,9 @@ func (c *Card) open(a *App) {
 
 func human2(n int64) string {
 	if n < 1000 {
-		return plural(int(n), "byte", "byte")
+		return plural(int(n), T("bytes"), T("bytes"))
 	}
-	return human(n) + " (" + thousands(n) + " byte)"
+	return human(n) + " (" + thousands(n) + T(" bytes)")
 }
 
 func (c *Card) drawBack(a *App, e *Entry) {
@@ -271,7 +271,7 @@ func (c *Card) drawBack(a *App, e *Entry) {
 	}
 	dim, rule := mix(ink, pap, .42), mix(ink, pap, .78)
 	b.fill(Rect{0, 0, W, H}, pap)
-	// bordo da posta aerea
+	// air mail border
 	red, blu := t.red, t.accent
 	if t.light {
 		blu = shade(t.accent, 1.1)
@@ -295,18 +295,18 @@ func (c *Card) drawBack(a *App, e *Entry) {
 		b.set(W-1, y, '▐', cl, pap)
 	}
 	b.set(W-3, 1, '×', dim, 0)
-	a.hot(Rect{W - 4, 1, 3, 1}, "Chiudi (Esc)", func(Event) { c.close(a) })
+	a.hot(Rect{W - 4, 1, 3, 1}, T("Close (Esc)"), func(Event) { c.close(a) })
 	a.hot(Rect{0, 1, W, H - 2}, "", func(Event) { c.flip(a) })
 
 	wide := W >= 66
-	rowEnd := H - 3 // in finestre basse lo spazio va prima ai permessi
+	rowEnd := H - 3 // in short windows the permissions get the room first
 	if H < 24 && !e.arc && e.trash == nil {
 		rowEnd = H - 7
 	}
 	stampW := 0
 	if wide {
 		stampW = 22
-		// francobollo: dentellatura e disegno del tipo di file
+		// stamp: perforation and the file's picture
 		sx, sy, sw, sh := W-stampW-2, 2, 16, 8
 		tooth := mix(pap, t.kind(e.kind), .30)
 		px := newPix(sw, sh)
@@ -319,8 +319,8 @@ func (c *Card) drawBack(a *App, e *Entry) {
 			}
 		}
 		b.blit(sx+3, sy, px)
-		b.blit(sx+5, sy+1, a.art(c.p, e, 12, 6, .7))
-		// timbro postale con la data di modifica
+		a.lay(sx+5, sy+1, a.art(c.p, e, 12, 6, .7))
+		// postmark with the modification date
 		mw, mh := 15, 7
 		mx, my := sx-7, sy+3
 		ring := render(mw, mh, func(u, v float64) Color {
@@ -332,7 +332,7 @@ func (c *Card) drawBack(a *App, e *Entry) {
 			return 0
 		})
 		b.blit(mx, my, ring)
-		mo := strings.ToUpper(months[e.mtime.Month()-1])
+		mo := strings.ToUpper(T(months[e.mtime.Month()-1]))
 		ic := mix(red, ink, .25)
 		b.text(mx+4, my+2, fmt.Sprintf("%2d %s", e.mtime.Day(), mo), ic, pap, Bold)
 		b.text(mx+5, my+3, e.mtime.Format("15:04"), ic, pap, 0)
@@ -347,7 +347,7 @@ func (c *Card) drawBack(a *App, e *Entry) {
 		b.text(x, y, l, ink, 0, Bold)
 		y++
 	}
-	b.text(x, y, kindNames[e.kind]+map[bool]string{true: " (collegamento)"}[e.isLink], dim, 0, 0)
+	b.text(x, y, T(kindNames[e.kind])+map[bool]string{true: T(" (link)")}[e.isLink], dim, 0, 0)
 	y += 2
 	row := func(k, v string) {
 		if v == "" || y >= rowEnd {
@@ -363,40 +363,40 @@ func (c *Card) drawBack(a *App, e *Entry) {
 	}
 	loc := filepath.Dir(e.path)
 	if e.trash != nil {
-		row("Era in", filepath.Dir(e.trash.orig))
-		row("Cestinato", fullTime(e.trash.when))
+		row(T("Was in"), filepath.Dir(e.trash.orig))
+		row(T("Deleted"), fullTime(e.trash.when))
 	} else if e.arc {
 		f, in := arcSplit(e.path)
-		row("Archivio", tilde(f))
-		row("All'interno", "/"+in)
+		row(T("Archive"), tilde(f))
+		row(T("Inside"), "/"+in)
 	} else {
-		row("Posizione", tilde(loc))
+		row(T("Location"), tilde(loc))
 	}
 	if e.isDir {
 		if c.sizeDone {
-			row("Dimensione", human(c.size))
-			row("Contiene", plural(int(c.sizeN), "elemento", "elementi"))
+			row(T("Size"), human(c.size))
+			row(T("Contains"), plural(int(c.sizeN), T("item"), T("items")))
 		} else if !e.arc {
-			row("Dimensione", "sto contando"+strings.Repeat(".", int(a.now.UnixMilli()/300)%4))
+			row(T("Size"), T("counting")+strings.Repeat(".", int(a.now.UnixMilli()/300)%4))
 			a.again = true
 		}
 	} else {
-		row("Dimensione", human2(e.size))
+		row(T("Size"), human2(e.size))
 	}
 	if !e.arc && H >= 20 {
-		row("Creato", map[bool]string{false: fullTime(c.birth)}[c.birth.IsZero()])
+		row(T("Created"), map[bool]string{false: fullTime(c.birth)}[c.birth.IsZero()])
 	}
 	if e.trash == nil {
-		row("Modificato", fullTime(e.mtime))
+		row(T("Modified"), fullTime(e.mtime))
 	}
 	if !c.atime.IsZero() {
-		row("Aperto", fullTime(c.atime))
+		row(T("Accessed"), fullTime(c.atime))
 	}
 	if e.isLink {
-		row("Punta a", e.target)
+		row(T("Points to"), e.target)
 	}
 	if !e.isDir {
-		row("Contenuto", mimeOf(e))
+		row(T("Content"), mimeOf(e))
 	}
 	if pv := a.pv[e.path]; pv != nil {
 		for _, l := range pv.info {
@@ -405,12 +405,12 @@ func (c *Card) drawBack(a *App, e *Entry) {
 	}
 	mine := int(e.uid) == os.Getuid() || os.Getuid() == 0
 	if a.cfg.Advanced && !e.arc {
-		row("Proprietario", fmt.Sprintf("%s (%d), gruppo %s (%d)", idName(e.uid, false), e.uid, idName(e.gid, true), e.gid))
-		row("Inode", fmt.Sprintf("%d, %s", e.ino, plural(int(e.nlink), "collegamento", "collegamenti")))
+		row(T("Owner"), fmt.Sprintf(T("%s (%d), group %s (%d)"), idName(e.uid, false), e.uid, idName(e.gid, true), e.gid))
+		row("Inode", fmt.Sprintf("%d, %s", e.ino, plural(int(e.nlink), T("link"), T("links"))))
 	}
 	if !e.arc && e.trash == nil {
 		if n := getxattr(e.path, xNote); n != "" && c.noteIn == nil {
-			row("Nota", n)
+			row(T("Note"), n)
 		}
 		if c.sum != "" && y < H-4 {
 			b.text(x, y, "SHA-256", dim, 0, 0)
@@ -418,7 +418,7 @@ func (c *Card) drawBack(a *App, e *Entry) {
 			y++
 		}
 	}
-	// permessi: caselle vere, da cliccare
+	// permissions: real boxes to click
 	if !e.arc && e.trash == nil {
 		if y+6 < H-2 && H >= 20 {
 			y++
@@ -426,14 +426,14 @@ func (c *Card) drawBack(a *App, e *Entry) {
 			y++
 		}
 		if y+4 <= H-2 {
-			b.text(x, y, "Chi può…", dim, 0, 0)
-			who := []string{"Tu (" + idName(e.uid, false) + ")", "Gruppo " + idName(e.gid, true), "Tutti gli altri"}
+			b.text(x, y, T("Who can…"), dim, 0, 0)
+			who := []string{T("You (") + idName(e.uid, false) + ")", T("Group ") + idName(e.gid, true), T("Everyone else")}
 			if int(e.uid) != os.Getuid() {
-				who[0] = "Utente " + idName(e.uid, false)
+				who[0] = T("User ") + idName(e.uid, false)
 			}
-			act := []string{"leggere", "scrivere", "eseguire"}
+			act := []string{T("read"), T("write"), T("execute")}
 			if e.isDir {
-				act = []string{"elencare", "modificare", "entrare"}
+				act = []string{T("list files"), T("change files"), T("go inside")}
 			}
 			cw := 13
 			for j, s := range act {
@@ -467,12 +467,12 @@ func (c *Card) drawBack(a *App, e *Entry) {
 				}
 			}
 			if e.isLink {
-				b.text(x+20+3*cw+2, y, "(del file puntato)", dim, 0, 0)
+				b.text(x+20+3*cw+2, y, T("(of the target file)"), dim, 0, 0)
 			}
 			y++
 		}
 	}
-	// etichette e azioni
+	// tags and actions
 	y = H - 2
 	xx := x - 1
 	bt := func(s, tip string, prim bool, fn func()) {
@@ -492,27 +492,27 @@ func (c *Card) drawBack(a *App, e *Entry) {
 		xx += r.w + 1
 	}
 	if c.noteIn != nil {
-		b.text(x, y, "Nota: ", dim, 0, 0)
+		b.text(x, y, T("Note: "), dim, 0, 0)
 		c.noteIn.draw(a, Rect{x + 6, y, W - 12, 1}, ink, pap)
 		return
 	}
-	bt("⟲ Gira", "Torna all'anteprima (Tab)", true, func() { c.flip(a) })
+	bt(T("⟲ Flip"), T("Back to the preview (Tab)"), true, func() { c.flip(a) })
 	if e.trash != nil {
-		bt("Ripristina", "", false, func() { c.close(a); a.doRestore([]*Entry{e}) })
+		bt(T("Restore"), "", false, func() { c.close(a); a.doRestore([]*Entry{e}) })
 		return
 	}
 	if e.arc {
 		return
 	}
-	bt("Nota", "Scrivi un appunto su questo file (N)", false, func() { c.note(a) })
+	bt(T("Note"), T("Write a note about this file (N)"), false, func() { c.note(a) })
 	if !e.isDir {
-		s := "Impronta"
+		s := T("Checksum")
 		if c.summing {
-			s = "Calcolo…"
+			s = T("Computing…")
 		}
-		bt(s, "Calcola SHA-256 (H)", false, func() { c.hash(a) })
+		bt(s, T("Compute SHA-256 (H)"), false, func() { c.hash(a) })
 	}
-	bt("Copia percorso", "C", false, func() { a.copyText(e.path) })
+	bt(T("Copy path"), "C", false, func() { a.copyText(e.path) })
 	xx++
 	for _, n := range tagNames {
 		if xx+2 > W-2 {
@@ -527,14 +527,14 @@ func (c *Card) drawBack(a *App, e *Entry) {
 			tc = shade(tc, .82)
 		}
 		b.text(xx, y, g, tc, 0, 0)
-		a.hot(Rect{xx, y, 2, 1}, "Etichetta "+n, func(Event) { a.toggleTag([]*Entry{e}, n) })
+		a.hot(Rect{xx, y, 2, 1}, T("Tag ")+n, func(Event) { a.toggleTag([]*Entry{e}, n) })
 		xx += 2
 	}
 }
 
 func (c *Card) toggle(a *App, n int) {
 	if int(c.e.uid) != os.Getuid() && os.Getuid() != 0 {
-		a.warn("Il file non è tuo: non puoi cambiarne i permessi")
+		a.warn(T("This file is not yours: you cannot change its permissions"))
 		return
 	}
 	c.focus = n
@@ -559,7 +559,7 @@ func (c *Card) hash(a *App) {
 			if c.e == e {
 				c.summing, c.sum = false, s
 				if err != nil && ctx.Err() == nil {
-					a.warn("Impronta non calcolata: " + why(err))
+					a.warn(T("Checksum not computed: ") + why(err))
 				}
 			}
 		})
@@ -576,7 +576,7 @@ func (c *Card) key(a *App, ev Event) {
 			c.noteIn = nil
 		case "enter":
 			if err := setX(c.e.path, xNote, c.noteIn.str()); err != nil {
-				a.warn("Nota non salvata: " + why(err))
+				a.warn(T("Note not saved: ") + why(err))
 			}
 			c.noteIn = nil
 		default:

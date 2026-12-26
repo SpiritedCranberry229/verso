@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"image"
 	"math"
 	"os"
 	"os/signal"
@@ -20,8 +19,8 @@ import (
 	"github.com/jezek/xgb/xproto"
 )
 
-// Window è la finestra vera: un normale cliente X11, quindi bordi, titolo e
-// pulsanti sono quelli del gestore di finestre. Su Wayland passa da XWayland.
+// Window is the real window: a plain X11 client, so border, title and
+// buttons belong to the window manager. On Wayland it goes through XWayland.
 type Window struct {
 	x      *xgb.Conn
 	id     xproto.Window
@@ -29,19 +28,22 @@ type Window struct {
 	gc     xproto.Gcontext
 	depth  byte
 	events chan Event
-	size   atomic.Uint64 // larghezza<<32 | altezza, in pixel
-	cell   atomic.Uint64 // idem, per una cella
+	size   atomic.Uint64 // width<<32 | height, in pixels
+	cell   atomic.Uint64 // same, for a cell
 	scale  float64
 	ras    *Raster
 	prev   *Buf
-	fresh  atomic.Bool // ridisegna tutto
-	reload atomic.Bool // è arrivato un carattere nuovo
+	fresh  atomic.Bool // redraw everything
+	reload atomic.Bool // a new font arrived
 	hasShm bool
 	seg    shm.Seg
 	mem    []byte
 	title  string
+	fine   atomic.Bool // every movement counts, not only from cell to cell
+	hidden atomic.Bool // minimised
+	video  videoWin
 
-	// da qui in poi li usa solo la lettura degli eventi
+	// from here on only the event reader uses them
 	keys     []xproto.Keysym
 	perCode  int
 	minCode  xproto.Keycode
@@ -56,8 +58,8 @@ type Window struct {
 	atomsMu sync.Mutex
 
 	mu    sync.Mutex
-	offer []string // file che l'app sta trascinando
-	sent  []string // file promessi all'altra applicazione
+	offer []string // files the app is dragging
+	sent  []string // files promised to the other application
 	clip  string
 	out   dragOut
 	in    dragIn
@@ -65,12 +67,12 @@ type Window struct {
 
 type dragOut struct {
 	on       bool
-	target   xproto.Window // chi riceve
-	sendTo   xproto.Window // a chi si scrive (di solito lo stesso)
+	target   xproto.Window // who receives
+	sendTo   xproto.Window // who to write to (usually the same)
 	ver      uint32
 	waiting  bool
 	accepted bool
-	again    bool // il puntatore si è mosso mentre aspettavo risposta
+	again    bool // the pointer moved while waiting for an answer
 	dropping bool
 	x, y     int16
 	state    uint16
@@ -91,9 +93,9 @@ type dragIn struct {
 func openWindow(cfg *Config) (*Window, error) {
 	if os.Getenv("DISPLAY") == "" {
 		if os.Getenv("WAYLAND_DISPLAY") != "" {
-			return nil, errors.New("manca XWayland (la variabile DISPLAY è vuota)")
+			return nil, errors.New(T("XWayland is missing (the DISPLAY variable is empty)"))
 		}
-		return nil, errors.New("qui non c'è un desktop grafico")
+		return nil, errors.New(T("there is no graphical desktop here"))
 	}
 	xgb.Logger.SetOutput(discard{})
 	x, err := xgb.NewConn()
@@ -117,7 +119,7 @@ func openWindow(cfg *Config) (*Window, error) {
 			}
 		}
 		if w.depth == 0 {
-			return nil, errors.New("lo schermo non è a colori pieni")
+			return nil, errors.New(T("the screen is not true colour"))
 		}
 		cmap, _ = xproto.NewColormapId(x)
 		xproto.CreateColormap(x, xproto.ColormapAllocNone, cmap, w.root, visual)
@@ -157,7 +159,7 @@ func openWindow(cfg *Config) (*Window, error) {
 	w.prop32(w.id, "WM_PROTOCOLS", xproto.AtomAtom, uint32(w.atom("WM_DELETE_WINDOW")), uint32(w.atom("_NET_WM_PING")))
 	w.prop32(w.id, "_NET_WM_WINDOW_TYPE", xproto.AtomAtom, uint32(w.atom("_NET_WM_WINDOW_TYPE_NORMAL")))
 	w.prop32(w.id, "XdndAware", xproto.AtomAtom, 5)
-	// WM_HINTS: accetta la tastiera; WM_NORMAL_HINTS: dimensione minima
+	// WM_HINTS: takes the keyboard; WM_NORMAL_HINTS: minimum size
 	w.prop32(w.id, "WM_HINTS", w.atom("WM_HINTS"), 1, 1, 0, 0, 0, 0, 0, 0, 0)
 	hints := make([]uint32, 18)
 	hints[0], hints[5], hints[6] = 1<<4, uint32(40*w.ras.cw), uint32(12*w.ras.ch)
@@ -166,8 +168,8 @@ func openWindow(cfg *Config) (*Window, error) {
 	for _, n := range []int{128, 48, 32} {
 		im := appIcon(n)
 		icon = append(icon, uint32(n), uint32(n))
-		for i := 0; i < len(im.Pix); i += 4 {
-			p := im.Pix[i:]
+		for i := 0; i < len(im.p); i += 4 {
+			p := im.p[i:]
 			icon = append(icon, uint32(p[3])<<24|uint32(p[0])<<16|uint32(p[1])<<8|uint32(p[2]))
 		}
 	}
@@ -193,32 +195,6 @@ func (discard) Write(b []byte) (int, error) { return len(b), nil }
 
 func textZoom(n int) float64 { return math.Pow(1.1, float64(max(-6, min(16, n)))) }
 
-// appIcon: la cartella di verso, socchiusa
-func appIcon(n int) *image.NRGBA {
-	t := themes[0]
-	const k = 4 // disegnata più grande e poi rimpicciolita, per i bordi morbidi
-	px := folderArt(n*k/2, n*k/2, .55, t.fold, hex(0xf7f1e3), true)
-	im := image.NewNRGBA(image.Rect(0, 0, n, n))
-	for y := 0; y < n; y++ {
-		for x := 0; x < n; x++ {
-			var r, g, b, a float64
-			for i := 0; i < k*k; i++ {
-				if c := px.p[(y*k+i/k)*px.w+x*k+i%k]; c != 0 {
-					cr, cg, cb := c.f()
-					r, g, b, a = r+cr, g+cg, b+cb, a+1
-				}
-			}
-			if a > 0 {
-				o := im.Pix[y*im.Stride+x*4:]
-				o[0], o[1], o[2], o[3] = uint8(r/a), uint8(g/a), uint8(b/a), uint8(255*a/(k*k))
-			}
-		}
-	}
-	return im
-}
-
-// ---- piccole comodità X11
-
 func (w *Window) atom(n string) xproto.Atom {
 	w.atomsMu.Lock()
 	defer w.atomsMu.Unlock()
@@ -240,7 +216,7 @@ func (w *Window) atomName(a xproto.Atom) string {
 	return r.Name
 }
 
-// setProp scrive a pezzi: così un elenco di migliaia di file non supera il limite di una richiesta.
+// setProp writes in chunks, so a list of thousands of files does not exceed a request.
 func (w *Window) setProp(id xproto.Window, name, typ xproto.Atom, format byte, data []byte) {
 	const chunk = 200000
 	mode := byte(xproto.PropModeReplace)
@@ -307,7 +283,7 @@ func (w *Window) close() {
 	w.x.Close()
 }
 
-// ---- disegno (lo chiama solo l'app)
+// ---- drawing (only the app calls it)
 
 func (w *Window) setCell() { w.cell.Store(uint64(w.ras.cw)<<32 | uint64(w.ras.ch)) }
 func split(v uint64) (int, int) {
@@ -347,7 +323,7 @@ func (w *Window) alloc(pw, ph int) {
 				w.seg, w.mem = seg, mem
 			} else {
 				detachMem(mem)
-				w.hasShm = false // schermo remoto: si passa dalla rete
+				w.hasShm = false // remote screen: over the network
 			}
 			dropMem(id)
 		} else {
@@ -386,7 +362,7 @@ func (w *Window) present(b *Buf) {
 		w.alloc(pw, ph)
 		full = true
 	}
-	// le celle non riempiono sempre la finestra al pixel: ai bordi si prolunga lo sfondo
+	// cells do not always fill the window exactly: the background extends to the edges
 	restX, restY := pw-b.w*r.cw, ph-b.h*r.ch
 	sent := false
 	for y := 0; y < b.h; y++ {
@@ -425,7 +401,7 @@ func (w *Window) present(b *Buf) {
 		sent = true
 	}
 	w.prev = b
-	if sent { // il server legge la memoria condivisa: aspetto che abbia finito
+	if sent { // the server reads the shared memory: wait until it is done
 		w.x.Sync()
 	}
 }
@@ -452,13 +428,13 @@ func (w *Window) put(x, y, pw, ph int) {
 	}
 }
 
-// ---- eventi
+// ---- events
 
 func (w *Window) loop() {
 	for {
 		ev, err := w.x.WaitForEvent()
 		if ev == nil && err == nil {
-			w.events <- Event{kind: "quit"} // il desktop si è chiuso
+			w.events <- Event{kind: "quit"} // the desktop went away
 			return
 		}
 		batch := []xgb.Event{ev}
@@ -489,7 +465,7 @@ func (w *Window) at(x, y int) (int, int) {
 		if v < 0 {
 			return (v+1)/c - 1
 		}
-		if k := v / c; k == n { // il margine appartiene all'ultima cella
+		if k := v / c; k == n { // the margin belongs to the last cell
 			return n - 1
 		} else {
 			return k
@@ -501,7 +477,7 @@ func (w *Window) at(x, y int) (int, int) {
 func (w *Window) handle(e xgb.Event) {
 	mouse := func(act, btn string, x, y int, st uint16) {
 		cx, cy := w.at(x, y)
-		w.events <- Event{kind: "mouse", act: act, btn: btn, x: cx, y: cy, shift: st&xproto.ModMaskShift != 0, ctrl: st&xproto.ModMaskControl != 0, alt: st&xproto.ModMask1 != 0}
+		w.events <- Event{kind: "mouse", act: act, btn: btn, x: cx, y: cy, px: x, py: y, shift: st&xproto.ModMaskShift != 0, ctrl: st&xproto.ModMaskControl != 0, alt: st&xproto.ModMask1 != 0}
 	}
 	switch e := e.(type) {
 	case xproto.ExposeEvent:
@@ -513,6 +489,15 @@ func (w *Window) handle(e xgb.Event) {
 		n := uint64(e.Width)<<32 | uint64(e.Height)
 		if e.Window == w.id && w.size.Swap(n) != n {
 			w.events <- Event{kind: "resize"}
+		}
+	case xproto.UnmapNotifyEvent:
+		if e.Window == w.id {
+			w.hidden.Store(true)
+		}
+	case xproto.MapNotifyEvent:
+		if e.Window == w.id {
+			w.hidden.Store(false)
+			w.events <- Event{kind: "redraw"}
 		}
 	case xproto.MappingNotifyEvent:
 		w.readKeys()
@@ -547,7 +532,7 @@ func (w *Window) handle(e xgb.Event) {
 			return
 		}
 		x, y := w.at(int(e.EventX), int(e.EventY))
-		if x == w.lastX && y == w.lastY {
+		if x == w.lastX && y == w.lastY && !w.fine.Load() {
 			return
 		}
 		w.lastX, w.lastY = x, y
@@ -557,7 +542,7 @@ func (w *Window) handle(e xgb.Event) {
 			mouse("move", "none", int(e.EventX), int(e.EventY), e.State)
 		}
 	case xproto.LeaveNotifyEvent:
-		if w.btn == "" && e.Mode == xproto.NotifyModeNormal {
+		if w.btn == "" && e.Mode == xproto.NotifyModeNormal && e.Detail != xproto.NotifyDetailInferior {
 			w.lastX = -1
 			mouse("move", "none", -1, -1, e.State)
 		}
@@ -606,7 +591,7 @@ func (w *Window) clientMessage(e xproto.ClientMessageEvent) {
 	}
 }
 
-// ---- tastiera
+// ---- keyboard
 
 func (w *Window) readKeys() {
 	s := xproto.Setup(w.x)
@@ -628,7 +613,7 @@ func (w *Window) keysym(code xproto.Keycode, st uint16) xproto.Keysym {
 		shift = 1
 	}
 	col := 0
-	if group > 0 && at(2) != 0 { // seconda disposizione di tastiera
+	if group > 0 && at(2) != 0 { // second keyboard layout
 		col = 2
 	}
 	base := col
@@ -642,7 +627,7 @@ func (w *Window) keysym(code xproto.Keycode, st uint16) xproto.Keysym {
 	if k == 0 && col != base {
 		k = at(base + shift)
 	}
-	if k1 := at(1); k1 >= 0xff80 && k1 <= 0xffbd { // tastierino: Bloc Num scambia i due livelli
+	if k1 := at(1); k1 >= 0xff80 && k1 <= 0xffbd { // keypad: Num Lock swaps the two levels
 		if k = at(0); (st&xproto.ModMask2 != 0) != (shift == 1) {
 			k = k1
 		}
@@ -650,12 +635,13 @@ func (w *Window) keysym(code xproto.Keycode, st uint16) xproto.Keysym {
 	return k
 }
 
-var keyNames = map[xproto.Keysym]string{0xff08: "backspace", 0xff09: "tab", 0xfe20: "tab", 0xff0d: "enter", 0xff8d: "enter", 0xff1b: "esc",
+var keyNames = map[xproto.Keysym]string{0xff08: "backspace", 0xff09: "tab", 0xfe20: "tab", 0xff0a: "enter", 0xff0d: "enter", 0xff8d: "enter", 0xff1b: "esc",
 	0xff50: "home", 0xff51: "left", 0xff52: "up", 0xff53: "right", 0xff54: "down", 0xff55: "pgup", 0xff56: "pgdown", 0xff57: "end",
 	0xff63: "insert", 0xffff: "delete", 0xff95: "home", 0xff96: "left", 0xff97: "up", 0xff98: "right", 0xff99: "down",
 	0xff9a: "pgup", 0xff9b: "pgdown", 0xff9c: "end", 0xff9e: "insert", 0xff9f: "delete", 0xff9d: "center",
 	0xffbe: "f1", 0xffbf: "f2", 0xffc0: "f3", 0xffc1: "f4", 0xffc2: "f5", 0xffc3: "f6", 0xffc4: "f7", 0xffc5: "f8", 0xffc6: "f9",
-	0xffc7: "f10", 0xffc8: "f11", 0xffc9: "f12"}
+	0xffc7: "f10", 0xffc8: "f11", 0xffc9: "f12",
+	0x1008ff14: "play", 0x1008ff31: "play", 0x1008ff15: "stopsong", 0x1008ff16: "prevsong", 0x1008ff17: "nextsong"}
 
 var deadKeys = map[xproto.Keysym][2]rune{0xfe50: {0x300, '`'}, 0xfe51: {0x301, '´'}, 0xfe52: {0x302, '^'}, 0xfe53: {0x303, '~'}, 0xfe54: {0x304, '¯'},
 	0xfe55: {0x306, '˘'}, 0xfe56: {0x307, '˙'}, 0xfe57: {0x308, '¨'}, 0xfe58: {0x30a, '°'}, 0xfe59: {0x30b, '˝'}, 0xfe5a: {0x30c, 'ˇ'},
@@ -678,7 +664,7 @@ func keyRune(k xproto.Keysym) rune {
 		return rune(k)
 	case k >= 0x1000100 && k <= 0x110ffff:
 		return rune(k - 0x1000000)
-	case k >= 0xffaa && k <= 0xffb9: // tastierino
+	case k >= 0xffaa && k <= 0xffb9: // keypad
 		return rune(k - 0xff80)
 	}
 	return oldKeys()[k]
@@ -689,7 +675,7 @@ func (w *Window) key(e xproto.KeyPressEvent) {
 	shift, ctrl, alt := e.State&xproto.ModMaskShift != 0, e.State&xproto.ModMaskControl != 0, e.State&xproto.ModMask1 != 0
 	send := func(name, text string) { w.events <- Event{kind: "key", key: name, text: text} }
 	if d, ok := deadKeys[k]; ok {
-		if w.dead == d[0] { // due volte: l'accento da solo
+		if w.dead == d[0] { // twice: the accent alone
 			w.dead = 0
 			send(string(d[1]), string(d[1]))
 			return
@@ -756,9 +742,9 @@ func (w *Window) key(e xproto.KeyPressEvent) {
 	send(name, string(r))
 }
 
-// ---- puntatore
+// ---- pointer
 
-// setCursor usa il tema dei cursori del desktop; se manca, quelli di base di X.
+// setCursor uses the desktop's cursor theme, or X's basic cursors.
 func (w *Window) setCursor(name string) xproto.Cursor {
 	c, ok := w.cursors[name]
 	if !ok {

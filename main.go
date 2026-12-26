@@ -9,27 +9,27 @@ import (
 	"time"
 )
 
-const version = "1.1"
+const version = "2.0"
 
-const usage = `verso, il gestore di file in cui ogni file ha un retro.
+const usage = `verso, the file manager where every file has a back.
 
-Uso: verso [opzioni] [cartella o file]       in una finestra
-     verso-tui [opzioni] [cartella o file]   nel terminale
+Usage: verso [options] [folder or file]
 
-  --finestra, --tui      scegli dove, comunque si chiami il programma
-  --base, --avanzata     parti in una modalità precisa
-  --tema NOME            usa un tema (inchiostro, carta, brezza, nord, gruvbox…)
-  --senza-animazioni     tutto immediato
-  --scegli FILE          scrivi in FILE i percorsi scelti con Invio, poi esci
-  --cd-file FILE         all'uscita scrivi in FILE l'ultima cartella
-  --init bash|zsh|fish   stampa la funzione "v", che uscendo ti lascia nella cartella
-  --versione, --aiuto
+  --basic, --advanced    start in a given mode
+  --theme NAME           use a theme (ink, paper, breeze, nord, gruvbox…)
+  --lang en|it           use a language
+  --no-animations        everything at once
+  --choose FILE          write the paths chosen with Enter to FILE, then quit
+  --cd-file FILE         when quitting, write the last folder to FILE
+  --init bash|zsh|fish   print the function "v", which leaves you in the last folder
+  --version, --help
 `
 
+// What 1.1 told people to put in their shell: "v" leaves the terminal in the last folder.
 const initSh = `v() {
   local f d
   f="$(mktemp)" || return
-  verso-tui --cd-file "$f" "$@"
+  verso --cd-file "$f" "$@"
   d="$(cat "$f")"
   rm -f "$f"
   [ -n "$d" ] && [ -d "$d" ] && cd -- "$d"
@@ -37,7 +37,7 @@ const initSh = `v() {
 `
 const initFish = `function v
   set f (mktemp); or return
-  verso-tui --cd-file $f $argv
+  verso --cd-file $f $argv
   set d (cat $f | string collect)
   rm -f $f
   test -d "$d"; and cd -- "$d"
@@ -45,19 +45,20 @@ end
 `
 
 func main() {
+	setLang("")
 	cfg := loadConfig()
+	setLang(cfg.Lang)
 	path, cdFile, chooser := "", "", ""
 	args := os.Args[1:]
 	next := func(i *int) string {
 		*i++
 		if *i >= len(args) {
-			fmt.Fprintln(os.Stderr, "Manca il valore di", args[*i-1])
+			fmt.Fprintln(os.Stderr, "Missing value for", args[*i-1])
 			os.Exit(2)
 		}
 		return args[*i]
 	}
 	raw := false
-	tui := strings.HasPrefix(filepath.Base(os.Args[0]), "verso-tui")
 	for i := 0; i < len(args); i++ {
 		s := args[i]
 		if raw || !strings.HasPrefix(s, "-") {
@@ -67,21 +68,21 @@ func main() {
 		switch s {
 		case "--":
 			raw = true
-		case "--tui", "--terminale":
-			tui = true
-		case "--finestra", "--gui":
-			tui = false
-		case "--base":
+		case "--gui", "--finestra": // what 1.1 accepted
+		case "--basic", "--base":
 			cfg.Advanced, cfg.Welcomed = false, true
-		case "--avanzata", "--advanced":
+		case "--advanced", "--avanzata":
 			cfg.Advanced, cfg.Welcomed = true, true
-		case "--tema", "--theme":
-			cfg.Theme = next(&i)
-		case "--senza-animazioni", "--no-animations":
+		case "--theme", "--tema":
+			cfg.Theme = newID(next(&i))
+		case "--lang":
+			cfg.Lang = next(&i)
+			setLang(cfg.Lang)
+		case "--no-animations", "--senza-animazioni":
 			cfg.Anim = 0
 		case "--cd-file":
 			cdFile = next(&i)
-		case "--scegli", "--choose":
+		case "--choose", "--scegli":
 			chooser = next(&i)
 		case "--init":
 			if next(&i) == "fish" {
@@ -90,52 +91,37 @@ func main() {
 				fmt.Print(initSh)
 			}
 			return
-		case "--versione", "--version", "-V":
+		case "--version", "--versione", "-V":
 			fmt.Println(about())
 			return
-		case "--aiuto", "--help", "-h":
+		case "--help", "--aiuto", "-h":
 			fmt.Print(usage)
 			return
 		default:
-			fmt.Fprintf(os.Stderr, "Opzione sconosciuta: %s\n\n%s", s, usage)
+			fmt.Fprintf(os.Stderr, "Unknown option: %s\n\n%s", s, usage)
 			os.Exit(2)
 		}
 	}
-	var term *Term
-	var err error
-	if tui {
-		if term, err = openTerm(); err != nil {
-			fmt.Fprintln(os.Stderr, "verso-tui ha bisogno di un terminale interattivo.")
-			os.Exit(1)
-		}
-	} else {
-		win, err := openWindow(&cfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Non posso aprire la finestra: %v.\nPer usarlo nel terminale: verso-tui\n", err)
-			os.Exit(1)
-		}
-		term = &Term{events: win.events, win: win}
+	win, err := openWindow(&cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, T("Cannot open the window: %v.\n"), err)
+		os.Exit(1)
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			term.leave()
-			fmt.Fprintf(os.Stderr, "verso si è interrotto per un errore interno: %v\n%s", r, debug.Stack())
+			win.close()
+			fmt.Fprintf(os.Stderr, T("verso stopped because of an internal error: %v\n%s"), r, debug.Stack())
 			os.Exit(1)
 		}
 	}()
-	ct := os.Getenv("COLORTERM")
-	tn := os.Getenv("TERM")
-	a := &App{term: term, cfg: cfg, th: themeBy(cfg.Theme), posts: make(chan func(), 4096), springs: map[string]float64{},
-		pv: map[string]*Preview{}, pvSem: make(chan bool, 4), pix: map[string]*Pix{}, sizes: map[string]int64{}, sizing: map[string]bool{},
+	a := &App{win: win, cfg: cfg, th: themeBy(cfg.Theme).accented(cfg.Accent), posts: make(chan func(), 4096), springs: map[string]float64{},
+		pv: map[string]*Preview{}, pvSem: make(chan bool, 4), pix: map[string]*Pic{}, sizes: map[string]int64{}, sizing: map[string]bool{},
 		flash: map[string]time.Time{}, sideFocus: -1, now: time.Now(), last: time.Now(), chooser: chooser, cdFile: cdFile, mx: -1, my: -1}
-	a.paint.true24 = ct == "truecolor" || ct == "24bit" || strings.Contains(tn, "kitty") || strings.Contains(tn, "ghostty") || strings.Contains(tn, "direct") || strings.Contains(tn, "alacritty") || strings.Contains(tn, "foot")
-	if term.win != nil {
-		term.win.ras.loaded = func() {
-			term.win.reload.Store(true)
-			a.post(func() {})
-		}
+	win.ras.loaded = func() {
+		win.reload.Store(true)
+		a.post(func() {})
 	}
-	a.w, a.h = term.size()
+	a.w, a.h = win.grid()
 	if a.w >= 72 && !cfg.NoSide {
 		a.springs["side"] = 23
 	}
@@ -148,16 +134,20 @@ func main() {
 	sel := ""
 	var locs []string
 	if path != "" {
-		p, err := filepath.Abs(untilde(path))
+		p, err := filepath.Abs(untilde(strings.TrimPrefix(path, "file://")))
 		if err == nil {
 			if fi, e := os.Stat(p); e == nil && !fi.IsDir() {
 				sel, p = p, filepath.Dir(p)
 			} else if e != nil {
-				a.warn(path + " non esiste")
+				a.warn(path + T(" does not exist"))
 				p = home
 			}
 			locs = []string{p}
 		}
+	} else if cfg.StartAt == "home" {
+		locs = []string{home}
+	} else if cfg.StartAt != "" {
+		locs = []string{untilde(cfg.StartAt)}
 	} else if locs = cfg.Tabs; len(locs) == 0 {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -182,11 +172,20 @@ func main() {
 		a.push(&Welcome{})
 	}
 	a.loop()
-	if term.win != nil {
-		a.cfg.WinW, a.cfg.WinH = split(term.win.size.Load())
+	if !a.fullOn {
+		a.cfg.WinW, a.cfg.WinH = split(win.size.Load())
 	}
-	term.leave()
+	for _, t := range a.tabs {
+		if t.stage != nil {
+			t.stage.kill()
+		}
+	}
 	a.save()
+	win.close()
+	if a.music != nil {
+		a.stopMusic()
+		time.Sleep(150 * time.Millisecond) // let the player hear it
+	}
 	if cdFile != "" {
 		if l := a.tabLoc(); isReal(l) {
 			os.WriteFile(cdFile, []byte(l), 0o600)

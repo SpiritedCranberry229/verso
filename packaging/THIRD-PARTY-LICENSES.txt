@@ -1,4 +1,4 @@
-verso include questi componenti di terzi, con le rispettive licenze.
+verso includes these third-party components, with their licences.
 
 
 ======== JetBrains Mono ========
@@ -98,7 +98,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
-======== DejaVu Sans Mono e tre segni di DejaVu Sans ========
+======== DejaVu Sans Mono and a few signs from DejaVu Sans ========
 
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: DejaVu fonts
@@ -257,7 +257,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-======== Go e la sua libreria standard ========
+======== Go and its standard library ========
 
 Copyright 2009 The Go Authors.
 

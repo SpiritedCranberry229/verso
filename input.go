@@ -10,7 +10,7 @@ func (a *App) event(ev Event) {
 	a.now = time.Now()
 	a.dirty = true
 	defer a.afterEvent()
-	if a.term.win != nil && a.winEvent(ev) {
+	if a.winEvent(ev) {
 		return
 	}
 	switch ev.kind {
@@ -24,12 +24,15 @@ func (a *App) event(ev Event) {
 	case "mouse":
 		a.mouse(ev)
 	case "key", "paste":
-		a.moveAt = a.now.Add(-time.Hour) // via il suggerimento del mouse
+		a.moveAt = a.now.Add(-time.Hour) // drop the mouse tip
 		a.sideKeyOrPane(ev)
 	}
 }
 
 func (a *App) sideKeyOrPane(ev Event) {
+	if a.mediaKey(ev.key) {
+		return
+	}
 	if a.drag != nil || a.press != nil && a.press.band {
 		if ev.key == "esc" {
 			a.drag, a.press = nil, nil
@@ -53,7 +56,16 @@ func (a *App) sideKeyOrPane(ev Event) {
 		a.inputKey(ev)
 		return
 	}
-	if ev.kind == "paste" { // un percorso incollato o trascinato dal desktop: ci vado
+	if a.stageKey(ev) {
+		return
+	}
+	if s := a.stage(); s != nil {
+		if ev.kind == "paste" || ev.key != "" {
+			s.key(a, ev)
+		}
+		return
+	}
+	if ev.kind == "paste" { // a path pasted or dropped from the desktop: go there
 		s := strings.TrimSpace(ev.text)
 		s = strings.Trim(strings.TrimPrefix(strings.Split(s, "\n")[0], "file://"), `'"`)
 		if filepath.IsAbs(untilde(s)) && exists(untilde(s)) {
@@ -96,7 +108,7 @@ func (a *App) inputKey(ev Event) {
 			}
 			return
 		}
-		a.input = nil // resta il filtro, si torna ai file
+		a.input = nil // the filter stays, focus goes back to the files
 		return
 	case "down", "up", "pgdown", "pgup":
 		if f.id == "search" {
@@ -108,7 +120,7 @@ func (a *App) inputKey(ev Event) {
 	f.key(ev)
 	if f.id == "search" && p.query != f.str() {
 		p.query = f.str()
-		if strings.HasPrefix(p.query, "testo:") {
+		if strings.Contains(p.query, "testo:") || strings.Contains(p.query, "text:") {
 			return
 		}
 		a.refilter(p)
@@ -156,7 +168,7 @@ func (a *App) moveCur(p *Pane, d int) {
 	p.anchor = p.cur
 }
 
-// move sposta il cursore in base alla geometria della vista.
+// move moves the cursor following the geometry of the view.
 func (a *App) move(p *Pane, dir string, extend bool) {
 	old := p.cur
 	if p.cur < 0 {
@@ -249,7 +261,7 @@ func (a *App) paneKey(ev Event) {
 	p := a.pane()
 	k := ev.key
 	adv := a.cfg.Advanced
-	// digitazione rapida in modalità base: salta al file che comincia così
+	// typing in basic mode: jump to the file starting like this
 	if !adv && ev.text != "" && k != "/" && k != "?" {
 		on := a.typed != "" && a.now.Sub(a.typedAt).Seconds() < 1.2
 		if k != "space" && k != "+" && k != "-" || on {
@@ -310,7 +322,7 @@ func (a *App) paneKey(ev Event) {
 			p.sel = map[string]bool{}
 		case a.compared != nil:
 			a.compared = nil
-		case p.query != "" || strings.HasPrefix(p.loc, "cerca:"):
+		case p.query != "" || strings.HasPrefix(p.loc, "search:"):
 			a.endSearch()
 		case len(a.toasts) > 0:
 			a.toasts = nil
@@ -351,7 +363,7 @@ func (a *App) paneKey(ev Event) {
 	case "ctrl+f":
 		a.startSearch()
 	case "ctrl+p":
-		a.openCmd("/vai ")
+		a.openCmd(cmdWord("/go |/vai "))
 	case "ctrl+l":
 		a.editPath()
 	case "ctrl+t":
@@ -363,6 +375,8 @@ func (a *App) paneKey(ev Event) {
 	case "ctrl+r":
 		a.sizes = map[string]int64{}
 		a.reload()
+	case "ctrl+,":
+		a.push(&Settings{})
 	case "ctrl+q":
 		a.tryQuit()
 	case "ctrl+d":
@@ -425,7 +439,7 @@ func (a *App) goLeft(p *Pane) {
 			a.toggleExpand(p, e)
 			return
 		}
-		for i := p.cur - 1; i >= 0 && e.depth > 0; i-- { // alla cartella che lo contiene
+		for i := p.cur - 1; i >= 0 && e.depth > 0; i-- { // to the containing folder
 			if p.items[i].depth < e.depth {
 				a.moveTo(p, i)
 				return
@@ -512,7 +526,7 @@ func (a *App) vimKey(p *Pane, ev Event) {
 	case "f":
 		a.startSearch()
 	case "z":
-		a.openCmd("/vai ")
+		a.openCmd(cmdWord("/go |/vai "))
 	case "1", "2", "3", "4", "5", "6":
 		a.setView(p, View(k[0]-'1'))
 	case "s":
@@ -530,7 +544,7 @@ func (a *App) vimKey(p *Pane, ev Event) {
 			a.edit(e.path)
 		}
 	case "o":
-		a.openWith()
+		a.openWith(p.current())
 	case "c":
 		if l := paths(p.targets()); len(l) > 0 {
 			a.copyText(strings.Join(l, "\n"))
@@ -577,6 +591,23 @@ func (a *App) mouse(ev Event) {
 		a.moveAt = a.now
 	}
 	a.mx, a.my = ev.x, ev.y
+	if a.grab != nil {
+		if ev.act == "drag" || ev.act == "release" {
+			a.slideTo(ev.px, ev.act == "release")
+		}
+		return
+	}
+	st := a.stage()
+	if len(a.modals) > 0 || a.cmd != nil {
+		st = nil
+	}
+	if ev.act != "press" && (a.stPress || st != nil) {
+		if st != nil && (a.stPress || ev.act == "move") {
+			st.mouse(a, ev)
+		}
+		a.stPress = a.stPress && ev.act != "release"
+		return
+	}
 	switch ev.act {
 	case "move":
 		return
@@ -596,13 +627,17 @@ func (a *App) mouse(ev Event) {
 		}
 		return nil
 	}
+	if h := find(func(h Hot) bool { return h.click != nil || h.wheel != nil }); st != nil && h == nil {
+		a.stPress = st.mouse(a, ev) && (ev.btn == "left" || ev.btn == "middle" || ev.btn == "right")
+		return
+	}
 	switch ev.btn {
 	case "up", "down":
 		d := 1
 		if ev.btn == "up" {
 			d = -1
 		}
-		if ev.ctrl {
+		if ev.ctrl && len(a.modals) == 0 {
 			a.zoom(-d)
 			return
 		}
@@ -619,6 +654,14 @@ func (a *App) mouse(ev Event) {
 		}
 		a.sideFocus = -1
 		if h := find(func(h Hot) bool { return h.click != nil }); h != nil {
+			if h.slide != nil {
+				if ev.btn == "left" {
+					a.grab = h
+					a.win.fine.Store(true)
+					a.slideTo(ev.px, false)
+				}
+				return
+			}
 			h.click(ev)
 		}
 	case "right":
@@ -628,6 +671,49 @@ func (a *App) mouse(ev Event) {
 			}
 		}
 	}
+}
+
+// slideTo moves the slider being dragged to a point of the window.
+func (a *App) slideTo(px int, done bool) {
+	h := a.grab
+	cw, ch := a.cell()
+	m := ch * 2 / 7
+	k := clamp01(float64(px-h.r.x*cw-m) / float64(max(1, h.r.w*cw-2*m)))
+	a.grabText = h.slide(k, done)
+	if done {
+		a.grab, a.grabText = nil, ""
+		a.win.fine.Store(false)
+	}
+}
+
+// mediaKey: the multimedia keys of the keyboard work everywhere.
+func (a *App) mediaKey(k string) bool {
+	v, _ := a.stage().(*Video)
+	switch {
+	case k != "play" && k != "nextsong" && k != "prevsong" && k != "stopsong":
+		return false
+	case v != nil:
+		switch k {
+		case "play", "stopsong":
+			v.toggle()
+		case "nextsong":
+			v.load(a, 1)
+		case "prevsong":
+			v.load(a, -1)
+		}
+	case a.music != nil:
+		switch k {
+		case "play":
+			a.musicToggle()
+		case "nextsong":
+			a.music.eng.next()
+		case "prevsong":
+			a.music.eng.prev()
+		case "stopsong":
+			a.stopMusic()
+		}
+	}
+	return true
 }
 
 func (a *App) focusPane(side int) {
@@ -671,7 +757,10 @@ func (a *App) pressPane(p *Pane, side int, ev Event) {
 		return
 	}
 	a.clickP, a.clickI, a.clickAt = p, i, a.now
-	if p.view == VIcons && ev.x == r.x+1 && ev.y == r.y { // il segno + sull'angolo
+	if a.cfg.OneClick && !ev.ctrl && !ev.shift && !(p.view == VIcons && ev.x == r.x+1 && ev.y == r.y) {
+		a.clickP = nil
+	}
+	if p.view == VIcons && ev.x == r.x+1 && ev.y == r.y { // the + sign in the corner
 		p.cur = i
 		a.toggleSel(p)
 		return
@@ -737,7 +826,7 @@ func (a *App) canDrop(loc string) bool {
 
 func (a *App) dragMove(ev Event) {
 	if a.press == nil {
-		// trascinare la barra di scorrimento
+		// dragging the scroll bar
 		if len(a.modals) == 0 && a.cmd == nil {
 			for i := len(a.hots) - 1; i >= 0; i-- {
 				if h := a.hots[i]; h.r.w == 1 && h.r.h > 2 && iabs(ev.x-h.r.x) < 3 && ev.y >= h.r.y && ev.y < h.r.y+h.r.h {
@@ -797,7 +886,7 @@ func (a *App) dragMove(ev Event) {
 		if i := a.hitItem(p, ev.x, ev.y); i >= 0 && p.items[i].isDir && !contains(d.paths, p.items[i].path) {
 			over = p.items[i].path
 		}
-		if ev.y <= p.area.y+1 { // ai bordi l'elenco scorre
+		if ev.y <= p.area.y+1 { // near the edges the list scrolls
 			p.target = max(0, p.target-1)
 		} else if ev.y >= p.area.y+p.area.h-1 {
 			p.target++
@@ -811,7 +900,7 @@ func (a *App) dragMove(ev Event) {
 	}
 }
 
-// springLoad: fermarsi su una cartella durante il trascinamento la apre
+// springLoad: pausing on a folder while dragging opens it
 func (a *App) springLoad() {
 	d := a.drag
 	if d == nil || d.over == "" || !isReal(d.over) {
@@ -846,6 +935,10 @@ func (a *App) release(ev Event) {
 	}
 	if q != nil && q.i >= 0 && q.keep {
 		q.p.sel = map[string]bool{}
+	}
+	if q != nil && q.i >= 0 && a.cfg.OneClick && q.i < len(q.p.items) {
+		a.openEntry(q.p, q.p.items[q.i])
+		return
 	}
 	if q != nil && q.i < 0 && !q.band {
 		q.p.cur = -1

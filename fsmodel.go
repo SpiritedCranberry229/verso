@@ -27,10 +27,11 @@ type Entry struct {
 	dev, ino      uint64
 	nlink         uint64
 	kind          Kind
-	nItems        int // -1 = ignoto
+	nItems        int // -1 = unknown
 	depth         int
 	tags          []string
-	note          string // riga aggiuntiva: contenuto trovato, percorso originale…
+	look          string // icon chosen by hand
+	note          string // extra line: matching content, original path…
 	line          int
 	trash         *TrashRec
 	arc           bool
@@ -104,14 +105,18 @@ func getxattr(path, name string) string {
 	return string(b[:n])
 }
 
-const xTags, xNote = "user.xdg.tags", "user.xdg.comment" // gli stessi attributi usati da Dolphin
+const xTags, xNote = "user.xdg.tags", "user.xdg.comment" // the same attributes Dolphin uses
 
 func readTags(path string) []string {
 	s := getxattr(path, xTags)
 	if s == "" {
 		return nil
 	}
-	return strings.Split(s, ",")
+	l := strings.Split(s, ",")
+	for i := range l {
+		l[i] = tagID(l[i])
+	}
+	return l
 }
 func setX(path, name, val string) error {
 	if val == "" {
@@ -155,6 +160,7 @@ func entryFrom(path string, fi os.FileInfo) *Entry {
 	}
 	e.kind = kindOf(e)
 	e.tags = readTags(path)
+	e.look = getxattr(path, xIcon)
 	return e
 }
 
@@ -206,7 +212,7 @@ func countDir(p string) int {
 	}
 }
 
-// natLess: ordine naturale, "foto2" prima di "foto10", senza badare alle maiuscole
+// natLess: natural order, "photo2" before "photo10", ignoring case
 func natLess(a, b string) bool {
 	x, y := []rune(strings.ToLower(a)), []rune(strings.ToLower(b))
 	i, j := 0, 0
@@ -257,11 +263,11 @@ func sortEntries(l []*Entry, by string, desc bool, sizes map[string]int64) {
 		}
 		c := 0
 		switch by {
-		case "dimensione":
+		case "size":
 			c = cmp(sz(a), sz(b))
-		case "data":
+		case "date":
 			c = cmp(a.mtime.UnixNano(), b.mtime.UnixNano())
-		case "tipo":
+		case "type":
 			c = cmp(int64(a.kind), int64(b.kind))
 			if c == 0 {
 				c = strings.Compare(a.ext(), b.ext())
@@ -273,7 +279,7 @@ func sortEntries(l []*Entry, by string, desc bool, sizes map[string]int64) {
 		if c != 0 {
 			return c < 0
 		}
-		if desc && by == "nome" {
+		if desc && by == "name" {
 			return natLess(b.name, a.name)
 		}
 		return natLess(a.name, b.name)
@@ -304,10 +310,14 @@ func human(n int64) string {
 			if f >= 100 {
 				p = 0
 			}
-			return strings.Replace(strconv.FormatFloat(f, 'f', p, 64), ".", ",", 1) + " " + u
+			n := strconv.FormatFloat(f, 'f', p, 64)
+			if lang == "it" {
+				n = strings.Replace(n, ".", ",", 1)
+			}
+			return n + " " + u
 		}
 	}
-	return "molto grande"
+	return T("very large")
 }
 func thousands(n int64) string {
 	s := strconv.FormatInt(n, 10)
@@ -317,7 +327,7 @@ func thousands(n int64) string {
 	return s
 }
 
-var months = []string{"gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"}
+var months = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
 
 func when(t time.Time) string {
 	if t.IsZero() {
@@ -330,17 +340,17 @@ func when(t time.Time) string {
 	}
 	switch day(n) - day(t) {
 	case 0:
-		return "oggi " + t.Format("15:04")
+		return T("today ") + t.Format("15:04")
 	case 1:
-		return "ieri " + t.Format("15:04")
+		return T("yesterday ") + t.Format("15:04")
 	}
-	return fmt.Sprintf("%d %s %d", t.Day(), months[t.Month()-1], t.Year())
+	return fmt.Sprintf("%d %s %d", t.Day(), T(months[t.Month()-1]), t.Year())
 }
 func fullTime(t time.Time) string {
 	if t.IsZero() {
 		return "–"
 	}
-	return fmt.Sprintf("%d %s %d, %s", t.Day(), months[t.Month()-1], t.Year(), t.Format("15:04:05"))
+	return fmt.Sprintf("%d %s %d, %s", t.Day(), T(months[t.Month()-1]), t.Year(), t.Format("15:04:05"))
 }
 func plural(n int, one, many string) string {
 	if n == 1 {
@@ -462,27 +472,29 @@ func mimeOf(e *Entry) string {
 	return "application/octet-stream"
 }
 
-// errore in parole semplici
+// an error in plain words
 func why(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, errNoTrash):
+		return T("this drive has no trash; use /delete-forever")
 	case errors.Is(err, os.ErrPermission):
-		return "permesso negato"
+		return T("permission denied")
 	case errors.Is(err, os.ErrNotExist):
-		return "non esiste più"
+		return T("no longer exists")
 	case errors.Is(err, os.ErrExist):
-		return "esiste già"
+		return T("already exists")
 	case errors.Is(err, syscall.ENOSPC):
-		return "spazio su disco esaurito"
+		return T("the drive is full")
 	case errors.Is(err, syscall.EROFS):
-		return "disco in sola lettura"
+		return T("read-only drive")
 	case errors.Is(err, syscall.ENOTDIR):
-		return "non è una cartella"
+		return T("not a folder")
 	case errors.Is(err, syscall.ENOTSUP):
-		return "il disco non supporta questa funzione"
+		return T("this drive does not support that")
 	case errors.Is(err, syscall.EINVAL):
-		return "nome non ammesso su questo disco"
+		return T("name not allowed on this drive")
 	}
 	var pe *os.PathError
 	if errors.As(err, &pe) {
@@ -491,7 +503,7 @@ func why(err error) string {
 	return err.Error()
 }
 
-// ---- dischi
+// ---- drives
 
 type Mount struct {
 	dev, path, fs string
@@ -535,7 +547,7 @@ func mounts() []Mount {
 		m := Mount{dev: dev, path: p, fs: fs, mounted: true, label: filepath.Base(p),
 			removable: strings.HasPrefix(p, "/run/media/") || strings.HasPrefix(p, "/media/") || strings.HasPrefix(p, "/mnt/")}
 		if p == "/" {
-			m.label = "Sistema"
+			m.label = T("System")
 		}
 		if !remote {
 			m.total, m.free = diskSpace(p)

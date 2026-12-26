@@ -3,18 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
+	"errors"
 	"fmt"
 	"image"
-	"image/draw"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -23,8 +20,9 @@ import (
 
 type Span struct {
 	s string
-	c int // 0 testo, 1 parola chiave, 2 stringa, 3 commento, 4 numero, 5 titolo, 6 tenue, 7 cartella
+	c int // 0 text, 1 keyword, 2 string, 3 comment, 4 number, 5 title, 6 dim, 7 folder
 	b bool
+	e *Entry // draws the small icon of this item in the first two columns
 }
 
 type Preview struct {
@@ -70,14 +68,14 @@ func readHead(p string, n int64) ([]byte, error) {
 
 func makePreview(e *Entry) *Preview {
 	pv := &Preview{ready: true, stamp: e.mtime}
-	fail := func(err error) *Preview { pv.err = "Anteprima non disponibile: " + why(err); return pv }
+	fail := func(err error) *Preview { pv.err = T("No preview: ") + why(err); return pv }
 	if e.arc {
 		if e.isDir {
 			return previewDir(pv, e)
 		}
 		file, inner := arcSplit(e.path)
 		var b []byte
-		stop := fmt.Errorf("trovato")
+		stop := errors.New("found")
 		err := walkArchive(file, func(it arcItem, r io.Reader) error {
 			if cleanArc(it.name) == inner {
 				b, _ = io.ReadAll(io.LimitReader(r, 8<<20))
@@ -89,7 +87,7 @@ func makePreview(e *Entry) *Preview {
 			return fail(os.ErrNotExist)
 		}
 		if e.kind == KImage {
-			pv.img = decode(bytes.NewReader(b))
+			pv.img = decode(bytes.NewReader(b), thumbSize)
 		}
 		if pv.img == nil {
 			bodyPreview(pv, e, b)
@@ -100,15 +98,15 @@ func makePreview(e *Entry) *Preview {
 		return previewDir(pv, e)
 	}
 	if !e.mode.IsRegular() && !e.isLink || e.kind == KSpecial {
-		pv.err = "File speciale: nessun contenuto da mostrare."
+		pv.err = T("Special file: nothing to show.")
 		return pv
 	}
 	if e.kind == KBroken {
-		pv.err = "Il collegamento punta a " + e.target + ", che non esiste."
+		pv.err = T("The link points to ") + e.target + T(", which does not exist.")
 		return pv
 	}
 	if e.size == 0 {
-		pv.err = "File vuoto."
+		pv.err = T("Empty file.")
 		return pv
 	}
 	if browsable(e.name) {
@@ -116,7 +114,7 @@ func makePreview(e *Entry) *Preview {
 		if err != nil {
 			return fail(err)
 		}
-		sortEntries(l, "nome", false, nil)
+		sortEntries(l, "name", false, nil)
 		listLines(pv, l)
 		return pv
 	}
@@ -153,7 +151,7 @@ func bodyPreview(pv *Preview, e *Entry, b []byte) {
 		pv.lines = highlight(string(b), e)
 		return
 	}
-	for o := 0; o < len(b) && o < 4096; o += 16 { // esadecimale
+	for o := 0; o < len(b) && o < 4096; o += 16 { // hex dump
 		var h, a strings.Builder
 		for i := o; i < o+16; i++ {
 			if i < len(b) {
@@ -177,16 +175,16 @@ func bodyPreview(pv *Preview, e *Entry, b []byte) {
 func previewDir(pv *Preview, e *Entry) *Preview {
 	l, err := listLoc(e.path)
 	if err != nil {
-		pv.err = "Non posso aprire questa cartella: " + why(err)
+		pv.err = T("Cannot open this folder: ") + why(err)
 		return pv
 	}
-	sortEntries(l, "nome", false, nil)
+	sortEntries(l, "name", false, nil)
 	listLines(pv, l)
 	return pv
 }
 func listLines(pv *Preview, l []*Entry) {
 	if len(l) == 0 {
-		pv.err = "Cartella vuota."
+		pv.err = T("Empty folder.")
 	}
 	for i, x := range l {
 		if i > 500 {
@@ -195,7 +193,7 @@ func listLines(pv *Preview, l []*Entry) {
 		if x.hidden() {
 			continue
 		}
-		s := Span{s: kindGlyph[x.kind] + " " + x.name}
+		s := Span{s: "  " + x.name, e: x}
 		if x.isDir {
 			s.c = 7
 		}
@@ -216,108 +214,10 @@ func run(d time.Duration, name string, args ...string) []byte {
 	return out
 }
 
-func decode(r io.ReadSeeker) *image.RGBA {
-	c, _, err := image.DecodeConfig(r)
-	if err != nil || c.Width*c.Height > 80e6 {
-		return nil
-	}
-	r.Seek(0, 0)
-	im, _, err := image.Decode(r)
-	if err != nil {
-		return nil
-	}
-	return shrink(im, 480)
-}
-
-func shrink(im image.Image, m int) *image.RGBA {
-	b := im.Bounds()
-	rg, ok := im.(*image.RGBA)
-	if !ok || b.Min != (image.Point{}) {
-		rg = image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-		draw.Draw(rg, rg.Rect, im, b.Min, draw.Src)
-	}
-	w, h := b.Dx(), b.Dy()
-	if w <= m && h <= m || w == 0 || h == 0 {
-		return rg
-	}
-	f := float64(max(w, h)) / float64(m)
-	nw, nh := max(1, int(float64(w)/f)), max(1, int(float64(h)/f))
-	out := image.NewRGBA(image.Rect(0, 0, nw, nh))
-	for y := 0; y < nh; y++ {
-		for x := 0; x < nw; x++ {
-			c := boxAvg(rg, float64(x)*f, float64(y)*f, float64(x+1)*f, float64(y+1)*f)
-			if c != 0 {
-				i := y*out.Stride + x*4
-				out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = uint8(c>>16), uint8(c>>8), uint8(c), 255
-			}
-		}
-	}
-	return out
-}
-
-func decodeFile(p string) *image.RGBA {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	return decode(f)
-}
-
-// thumb: prima le miniature già create dal desktop, poi i decodificatori interni, poi gli strumenti di sistema.
-func thumb(e *Entry) *image.RGBA {
-	uri := (&url.URL{Scheme: "file", Path: e.path}).String()
-	cache := os.Getenv("XDG_CACHE_HOME")
-	if cache == "" {
-		cache = filepath.Join(home, ".cache")
-	}
-	for _, d := range []string{"x-large", "large", "normal"} {
-		p := filepath.Join(cache, "thumbnails", d, fmt.Sprintf("%x.png", md5.Sum([]byte(uri))))
-		if fi, err := os.Stat(p); err == nil && !fi.ModTime().Before(e.mtime) {
-			if im := decodeFile(p); im != nil {
-				return im
-			}
-		}
-	}
-	switch e.kind {
-	case KImage:
-		if im := decodeFile(e.path); im != nil {
-			return im
-		}
-		if e.ext() == "svg" {
-			if out := run(5*time.Second, "rsvg-convert", "-w", "480", "--keep-aspect-ratio", e.path); out != nil {
-				return decode(bytes.NewReader(out))
-			}
-			return nil
-		}
-		return grab(e.path, "0")
-	case KVideo:
-		if im := grab(e.path, "3"); im != nil {
-			return im
-		}
-		return grab(e.path, "0")
-	case KAudio:
-		return grab(e.path, "0") // copertina incorporata
-	case KPDF:
-		if e.ext() == "pdf" {
-			if out := run(6*time.Second, "pdftoppm", "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "480", e.path); out != nil {
-				return decode(bytes.NewReader(out))
-			}
-		}
-	}
-	return nil
-}
-func grab(p, at string) *image.RGBA {
-	out := run(6*time.Second, "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,crypto", "-ss", at, "-i", "file:"+p, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=480:-2", "-f", "image2pipe", "-c:v", "png", "-")
-	if len(out) == 0 {
-		return nil
-	}
-	return decode(bytes.NewReader(out))
-}
 func probe(p string) (info [][2]string) {
 	out := run(4*time.Second, "ffprobe", "-v", "error", "-protocol_whitelist", "file,crypto", "-show_entries",
 		"format=duration,bit_rate:format_tags=title,artist,album,date:stream=codec_name,width,height", "-of", "default=nw=1", "file:"+p)
-	names := map[string]string{"duration": "Durata", "TAG:title": "Titolo", "TAG:artist": "Artista", "TAG:album": "Album", "TAG:date": "Anno", "codec_name": "Codec", "width": "Larghezza", "height": "Altezza"}
+	names := map[string]string{"duration": T("Length"), "TAG:title": T("Title"), "TAG:artist": T("Artist"), "TAG:album": "Album", "TAG:date": T("Year"), "codec_name": "Codec", "width": T("Width"), "height": T("Height")}
 	seen := map[string]bool{}
 	for _, l := range strings.Split(string(out), "\n") {
 		k, v, _ := strings.Cut(l, "=")
@@ -336,7 +236,7 @@ func probe(p string) (info [][2]string) {
 	return
 }
 
-// ---- evidenziatore: poche regole, molti linguaggi
+// ---- highlighter: few rules, many languages
 
 var keywords = map[string]bool{}
 
@@ -450,7 +350,7 @@ func highlight(src string, e *Entry) [][]Span {
 					}
 					j++
 				}
-				if c == '\'' && j >= len(l) { // apostrofo, non una stringa
+				if c == '\'' && j >= len(l) { // an apostrophe, not a string
 					add("'", 0)
 					i++
 					continue

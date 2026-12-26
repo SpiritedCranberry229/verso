@@ -18,7 +18,7 @@ import (
 	"unicode"
 )
 
-// fuzzy: punteggio > 0 se tutte le lettere di q compaiono in ordine dentro s.
+// fuzzy: score > 0 if all the letters of q appear in s in order.
 func fuzzy(q, s string) int {
 	if q == "" {
 		return 1
@@ -51,7 +51,7 @@ func fuzzy(q, s string) int {
 	return max(1, sc)
 }
 
-// Query: "fattura ext:pdf tipo:immagine dim:>10M data:<7g testo:ciao tag:Rosso"
+// Query: "invoice ext:pdf type:image size:>10M date:<7d tag:Red text:hello"
 type Query struct {
 	raw, words, text, tag string
 	exts                  []string
@@ -80,8 +80,8 @@ func parseAge(s string) time.Duration {
 	if s == "" {
 		return 0
 	}
-	n, _ := strconv.Atoi(strings.TrimRight(s, "hgdsma"))
-	h := map[byte]int{'h': 1, 'g': 24, 'd': 24, 's': 24 * 7, 'm': 24 * 30, 'a': 24 * 365}[s[len(s)-1]]
+	n, _ := strconv.Atoi(strings.TrimRight(s, "hgdswmay"))
+	h := map[byte]int{'h': 1, 'g': 24, 'd': 24, 's': 24 * 7, 'w': 24 * 7, 'y': 24 * 365, 'm': 24 * 30, 'a': 24 * 365}[s[len(s)-1]]
 	if h == 0 {
 		h = 24
 	}
@@ -90,8 +90,10 @@ func parseAge(s string) time.Duration {
 
 func parseQuery(s string) *Query {
 	q := &Query{raw: s, maxS: -1}
-	if i := strings.Index(s, "testo:"); i >= 0 {
-		q.text, s = strings.Trim(s[i+6:], `" `), s[:i]
+	for _, k := range []string{"text:", "testo:"} {
+		if i := strings.Index(s, k); i == 0 || i > 0 && s[i-1] == ' ' {
+			q.text, s = strings.Trim(s[i+len(k):], `" `), s[:i]
+		}
 	}
 	var words []string
 	for _, w := range strings.Fields(s) {
@@ -101,21 +103,21 @@ func parseQuery(s string) *Query {
 			for _, x := range strings.Split(v, ",") {
 				q.exts = append(q.exts, strings.ToLower(strings.TrimPrefix(x, ".")))
 			}
-		case ok && k == "tipo":
+		case ok && (k == "type" || k == "tipo"):
 			for i, n := range kindNames {
-				if v != "" && strings.HasPrefix(strings.ToLower(n), strings.ToLower(v)) {
+				if v != "" && (strings.HasPrefix(strings.ToLower(n), strings.ToLower(v)) || strings.HasPrefix(strings.ToLower(T(n)), strings.ToLower(v))) {
 					q.kind, q.hasKind = Kind(i), true
 				}
 			}
 		case ok && k == "tag":
-			q.tag = v
-		case ok && k == "dim":
+			q.tag = tagID(v)
+		case ok && (k == "size" || k == "dim"):
 			if strings.HasPrefix(v, "<") {
 				q.maxS = parseSize(v[1:])
 			} else {
 				q.minS = parseSize(strings.TrimPrefix(v, ">"))
 			}
-		case ok && k == "data":
+		case ok && (k == "date" || k == "data"):
 			if strings.HasPrefix(v, ">") {
 				q.older = time.Now().Add(-parseAge(v[1:]))
 			} else {
@@ -172,7 +174,7 @@ func (q *Query) score(e *Entry) int {
 
 const maxResults = 3000
 
-// search cammina nell'albero e consegna i risultati a gruppi.
+// search walks the tree and delivers results in batches.
 func search(ctx context.Context, root string, q *Query, hidden bool, out func([]*Entry), prog func(int)) {
 	var batch []*Entry
 	last := time.Now()
@@ -203,7 +205,7 @@ func search(ctx context.Context, root string, q *Query, hidden bool, out func([]
 		if !hidden && strings.HasPrefix(d.Name(), ".") {
 			return nil
 		}
-		// nella ricerca ricorsiva ogni parola deve comparire intera: meno rumore
+		// in a recursive search every word must appear whole: less noise
 		for _, w := range strings.Fields(strict) {
 			if !strings.Contains(strings.ToLower(d.Name()), w) {
 				return nil
@@ -227,7 +229,7 @@ func search(ctx context.Context, root string, q *Query, hidden bool, out func([]
 			if ln == 0 {
 				return nil
 			}
-			e.line, e.note = ln, fmt.Sprintf("%d: %s", ln, tx)
+			e.line, e.note = ln, fmt.Sprintf(T("%d: %s"), ln, tx)
 		}
 		batch = append(batch, e)
 		found++
@@ -283,7 +285,7 @@ func fileHash(ctx context.Context, p string, n int64) (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
-// duplicates: stessa dimensione, poi stesso inizio, poi stessa impronta completa.
+// duplicates: same size, then same start, then same full checksum.
 func duplicates(ctx context.Context, root string, hidden bool, prog func(string)) []*Entry {
 	bySize := map[int64][]*Entry{}
 	seen := map[[2]uint64]bool{}
@@ -303,7 +305,7 @@ func duplicates(ctx context.Context, root string, hidden bool, prog func(string)
 		if d.Type().IsRegular() {
 			if fi, e := d.Info(); e == nil && fi.Size() > 0 {
 				x := entryFrom(p, fi)
-				if k := [2]uint64{x.dev, x.ino}; !seen[k] { // i collegamenti fisici non sprecano spazio
+				if k := [2]uint64{x.dev, x.ino}; !seen[k] { // hard links waste no space
 					seen[k] = true
 					bySize[x.size] = append(bySize[x.size], x)
 				}
@@ -345,7 +347,7 @@ func duplicates(ctx context.Context, root string, hidden bool, prog func(string)
 		sort.Slice(g, func(a, b int) bool { return g[a].path < g[b].path })
 		for _, e := range g {
 			rel, _ := filepath.Rel(root, filepath.Dir(e.path))
-			e.group, e.note = i+1, fmt.Sprintf("gruppo %d, in %s", i+1, rel)
+			e.group, e.note = i+1, fmt.Sprintf(T("group %d, in %s"), i+1, rel)
 			res = append(res, e)
 		}
 	}
@@ -356,7 +358,7 @@ func duplicates(ctx context.Context, root string, hidden bool, prog func(string)
 
 type Git struct {
 	branch string
-	st     map[string]string // percorso → stato
+	st     map[string]string // path → state
 	dirty  int
 }
 
@@ -364,7 +366,7 @@ func gitStatus(dir string) *Git {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	g := func(a ...string) (string, error) {
-		// fsmonitor disattivato: un repository non fidato non deve poter eseguire nulla
+		// fsmonitor off: an untrusted repository must not run anything
 		c := exec.CommandContext(ctx, "git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", dir}, a...)...)
 		c.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 		o, err := c.Output()

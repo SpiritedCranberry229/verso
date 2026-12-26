@@ -2,13 +2,12 @@ package main
 
 import (
 	"math"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-// Color: 0 = trasparente (lascia ciò che c'è sotto), altrimenti 0x1RRGGBB.
+// Color: 0 = transparent (keeps what is below), otherwise 0x1RRGGBB.
 type Color uint32
 
 func hex(u uint32) Color { return Color(u | 1<<24) }
@@ -42,7 +41,7 @@ func lum(c Color) float64 {
 	return (.299*r + .587*g + .114*b) / 255
 }
 
-// contrasto: testo leggibile sopra un colore pieno
+// contrast: readable text on a solid colour
 func onColor(c Color) Color {
 	if lum(c) > .55 {
 		return hex(0x141824)
@@ -73,11 +72,16 @@ func lerpRect(a, b Rect, t float64) Rect {
 }
 
 type Cell struct {
-	r      rune // 0 = seconda metà di un carattere largo
+	r      rune // 0 = second half of a wide character
 	x      string
 	fg, bg Color
 	at     uint8
 	w      uint8
+
+	pic            *Pic // a picture under the character
+	sx, sy, sw, sh int16
+	pa, tk         uint8 // its opacity, and how much of tc covers it
+	tc             Color
 }
 
 type Buf struct {
@@ -100,7 +104,7 @@ func (b *Buf) copy() *Buf {
 	return &n
 }
 
-// within esegue fn con un ritaglio e un'opacità temporanei.
+// within runs fn with a temporary clip and opacity.
 func (b *Buf) within(r Rect, alpha float64, fn func()) {
 	oc, oa := b.clip, b.alpha
 	b.clip, b.alpha = oc.and(r), oa*alpha
@@ -117,7 +121,7 @@ func (b *Buf) put(x, y int, r rune, x2 string, fg, bg Color, at uint8, w int) {
 	}
 	i := y*b.w + x
 	p := &b.c[i]
-	if p.w == 0 && x > 0 { // sto spezzando un carattere largo
+	if p.w == 0 && x > 0 { // splitting a wide character
 		b.c[i-1].r, b.c[i-1].w, b.c[i-1].x = ' ', 1, ""
 	}
 	if p.w == 2 && w == 1 && x+1 < b.w {
@@ -136,13 +140,16 @@ func (b *Buf) put(x, y int, r rune, x2 string, fg, bg Color, at uint8, w int) {
 	if b.alpha < 1 {
 		nf = mix(nb, fg, b.alpha)
 	}
-	*p = Cell{r, x2, nf, nb, at, uint8(w)}
+	if bg != 0 {
+		*p = Cell{}
+	}
+	p.r, p.x, p.fg, p.bg, p.at, p.w = r, x2, nf, nb, at, uint8(w)
 	if w == 2 {
 		n := &b.c[i+1]
 		if n.w == 2 && x+2 < b.w {
 			b.c[i+2].r, b.c[i+2].w = ' ', 1
 		}
-		*n = Cell{0, "", nf, nb, at, 0}
+		*n = Cell{fg: nf, bg: nb, at: at}
 	}
 }
 
@@ -157,18 +164,19 @@ func (b *Buf) fill(r Rect, bg Color) {
 	}
 }
 
-// tint colora lo sfondo senza toccare i caratteri.
+// tint colours the background without touching the characters.
 func (b *Buf) tint(r Rect, c Color, t float64) {
 	r = r.and(b.clip)
 	for y := r.y; y < r.y+r.h; y++ {
 		for x := r.x; x < r.x+r.w; x++ {
 			p := &b.c[y*b.w+x]
 			p.bg, p.fg = mix(p.bg, c, t), mix(p.fg, c, t)
+			p.veil(c, t)
 		}
 	}
 }
 
-// text scrive una riga; i caratteri di controllo non raggiungono mai il terminale.
+// text writes a line; control characters never get through.
 func (b *Buf) text(x, y int, s string, fg, bg Color, at uint8) int {
 	last := -1
 	for _, r := range s {
@@ -202,7 +210,7 @@ func (b *Buf) right(xEnd, y int, s string, fg, bg Color, at uint8) int {
 	return x
 }
 
-// box: riquadro ad angoli tondi
+// box: a frame with round corners
 func (b *Buf) box(r Rect, fg, bg Color) {
 	if r.w < 2 || r.h < 2 {
 		return
@@ -234,12 +242,13 @@ func (b *Buf) shadow(r Rect) {
 					f = .86
 				}
 				p.bg, p.fg = shade(p.bg, f), shade(p.fg, f)
+				p.veil(hex(0), 1-f)
 			}
 		}
 	}
 }
 
-// ---- larghezza dei caratteri
+// ---- character width
 
 var wide = [][2]rune{{0x1100, 0x115f}, {0x231a, 0x231b}, {0x23e9, 0x23ec}, {0x23f0, 0x23f0}, {0x23f3, 0x23f3},
 	{0x25fd, 0x25fe}, {0x2614, 0x2615}, {0x2630, 0x2637}, {0x2648, 0x2653}, {0x267f, 0x267f}, {0x2693, 0x2693},
@@ -291,7 +300,7 @@ func strW(s string) (n int) {
 	return
 }
 
-// fit taglia in coda con "…"
+// fit cuts at the end with "…"
 func fit(s string, w int) string {
 	if w <= 0 {
 		return ""
@@ -323,7 +332,7 @@ func fitLeft(s string, w int) string {
 	return "…" + string(rs[i:])
 }
 
-// fitName taglia al centro, così l'estensione resta visibile
+// fitName cuts in the middle, so the extension stays visible
 func fitName(s string, w int) string {
 	if strW(s) <= w || w < 8 {
 		return fit(s, w)
@@ -337,7 +346,7 @@ func pad(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-strW(s)))
 }
 
-// wrapName spezza un nome in al massimo n righe
+// wrapName breaks a name in at most n lines
 func wrapName(s string, w, n int) []string {
 	var out []string
 	for len(out) < n-1 && strW(s) > w {
@@ -366,121 +375,9 @@ func wrapName(s string, w, n int) []string {
 	return append(out, fitName(s, w))
 }
 
-// ---- uscita differenziale
-
-type Painter struct {
-	prev      *Buf
-	true24    bool
-	clearBg   Color // se != 0 questo sfondo diventa quello del terminale
-	sb        strings.Builder
-	fg, bg    Color
-	at        uint8
-	cx, cy    int
-	needReset bool
-}
-
-func (p *Painter) color(c Color, base string) {
-	r, g, b := uint8(c>>16), uint8(c>>8), uint8(c)
-	p.sb.WriteString(base)
-	if p.true24 {
-		p.sb.WriteString(";2;" + strconv.Itoa(int(r)) + ";" + strconv.Itoa(int(g)) + ";" + strconv.Itoa(int(b)))
-	} else {
-		p.sb.WriteString(";5;" + strconv.Itoa(to256(r, g, b)))
-	}
-}
-func to256(r, g, b uint8) int {
-	q := func(v uint8) (int, int) {
-		lv := []int{0, 95, 135, 175, 215, 255}
-		best := 0
-		for i, l := range lv {
-			if iabs(l-int(v)) < iabs(lv[best]-int(v)) {
-				best = i
-			}
-		}
-		return best, lv[best]
-	}
-	ri, rv := q(r)
-	gi, gv := q(g)
-	bi, bv := q(b)
-	d := func(x, y, z int) int {
-		return (x-int(r))*(x-int(r)) + (y-int(g))*(y-int(g)) + (z-int(b))*(z-int(b))
-	}
-	gr := max(0, min(23, ((int(r)+int(g)+int(b))/3-3)/10))
-	gl := 8 + gr*10
-	if d(gl, gl, gl) < d(rv, gv, bv) {
-		return 232 + gr
-	}
-	return 16 + 36*ri + 6*gi + bi
-}
 func iabs(a int) int {
 	if a < 0 {
 		return -a
 	}
 	return a
-}
-
-func (p *Painter) paint(b *Buf) string {
-	p.sb.Reset()
-	full := p.prev == nil || p.prev.w != b.w || p.prev.h != b.h
-	p.sb.WriteString("\x1b[?2026h")
-	head := p.sb.Len()
-	if full {
-		p.sb.WriteString("\x1b[0m\x1b[2J")
-	}
-	p.sb.WriteString("\x1b[0m")
-	p.fg, p.bg, p.at, p.cx, p.cy = 0, 0, 0, -1, -1
-	start := p.sb.Len()
-	for y := 0; y < b.h; y++ {
-		for x := 0; x < b.w; x++ {
-			i := y*b.w + x
-			c := b.c[i]
-			if c.w == 0 || !full && c == p.prev.c[i] {
-				continue
-			}
-			if p.cx != x || p.cy != y {
-				p.sb.WriteString("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(x+1) + "H")
-			}
-			p.style(c)
-			p.sb.WriteRune(c.r)
-			p.sb.WriteString(c.x)
-			p.cx, p.cy = x+int(c.w), y
-			// larghezze incerte: riposiziona sempre il cursore
-			if c.r > 0x2fff || c.x != "" || c.w == 2 {
-				p.cx = -1
-			}
-		}
-	}
-	p.prev = b
-	if !full && p.sb.Len() == start && head > 0 {
-		return ""
-	}
-	p.sb.WriteString("\x1b[?2026l")
-	return p.sb.String()
-}
-
-func (p *Painter) style(c Cell) {
-	if c.at != p.at {
-		p.sb.WriteString("\x1b[0")
-		for i, s := range []string{";1", ";3", ";4", ";9"} {
-			if c.at&(1<<i) != 0 {
-				p.sb.WriteString(s)
-			}
-		}
-		p.sb.WriteByte('m')
-		p.at, p.fg, p.bg = c.at, 0, 0
-	}
-	if c.fg != p.fg {
-		p.color(c.fg, "\x1b[38")
-		p.sb.WriteByte('m')
-		p.fg = c.fg
-	}
-	if c.bg != p.bg {
-		if p.clearBg != 0 && c.bg == p.clearBg {
-			p.sb.WriteString("\x1b[49m")
-		} else {
-			p.color(c.bg, "\x1b[48")
-			p.sb.WriteByte('m')
-		}
-		p.bg = c.bg
-	}
 }

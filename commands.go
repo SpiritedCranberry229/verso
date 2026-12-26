@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"fmt"
 	"io"
 	"io/fs"
@@ -17,7 +16,7 @@ import (
 )
 
 type Command struct {
-	name, alias, arg, desc string
+	name, alias, arg, desc string // name is "english|italiano"
 	adv                    bool
 	run                    func(*App, string)
 	comp                   func(*App, string) []Sugg
@@ -40,6 +39,7 @@ func init() {
 	words := func(l ...string) func(*App, string) []Sugg {
 		return func(_ *App, q string) (out []Sugg) {
 			for _, w := range l {
+				w = cmdWord(w)
 				if fuzzy(q, w) > 0 {
 					out = append(out, Sugg{text: w, label: w})
 				}
@@ -47,43 +47,44 @@ func init() {
 			return
 		}
 	}
-	// modalità e aspetto
-	c("base", "basic semplice", "", "Passa alla modalità base", false, func(a *App, _ string) { a.setMode(false) })
-	c("avanzata", "advanced", "", "Passa alla modalità avanzata", false, func(a *App, _ string) { a.setMode(true) })
-	for i, d := range []string{"Vista a icone, con miniature", "Vista compatta su più colonne", "Vista a elenco, con cartelle espandibili", "Vista a colonne affiancate", "Vista galleria, con anteprima grande", "Mappa dello spazio occupato"} {
+	// modes and looks
+	c("basic|base", "basic semplice", "", "Switch to basic mode", false, func(a *App, _ string) { a.setMode(false) })
+	c("advanced|avanzata", "advanced", "", "Switch to advanced mode", false, func(a *App, _ string) { a.setMode(true) })
+	for i, d := range []string{"Icon view, with thumbnails", "Compact view on several columns", "List view, with folders that expand", "Side-by-side columns", "Gallery view, with a large preview", "Map of the used space"} {
 		c(viewNames[i], []string{"icons", "compact", "list", "columns miller", "gallery", "treemap spazio disco"}[i], "", d, i == 5, func(a *App, _ string) { a.setView(a.pane(), View(i)) })
 	}
-	c("tema", "theme colori", "[nome]", "Cambia i colori, con anteprima dal vivo", false, func(a *App, s string) {
+	c("theme|tema", "colori", "[name]", "Change the colours, with live preview", false, func(a *App, s string) {
 		if s == "" {
 			a.themeMenu()
 			return
 		}
 		for _, t := range themes {
-			if t.id == s {
-				a.th, a.cfg.Theme = t, s
+			if t.id == newID(s) {
+				a.cfg.Theme = t.id
+				a.applyTheme()
 				return
 			}
 		}
-		a.warn("Tema sconosciuto: " + s)
+		a.warn(T("Unknown theme: ") + s)
 	}, func(_ *App, q string) (out []Sugg) {
 		for _, t := range themes {
-			if fuzzy(q, t.id) > 0 {
-				out = append(out, Sugg{text: t.id, label: t.id, desc: t.name})
+			if fuzzy(q, t.id) > 0 || fuzzy(q, T(t.name)) > 0 {
+				out = append(out, Sugg{text: t.id, label: t.id, desc: T(t.name)})
 			}
 		}
 		return
 	})
-	c("animazioni", "animations velocita", "spente|veloci|normali|lente", "Regola le animazioni", false, func(a *App, s string) {
-		for i, n := range []string{"spente", "veloci", "normali", "lente"} {
-			if n == s {
+	c("animations|animazioni", "animations velocita", "off|fast|normal|slow", "Set the animation speed", false, func(a *App, s string) {
+		for i, n := range animNames {
+			if isWord(n, s) {
 				a.cfg.Anim = i
-				a.say("Animazioni "+n, "", nil)
+				a.say(T("Animations: ")+cmdWord(n), "", nil)
 				return
 			}
 		}
-		a.warn("Scegli fra: spente, veloci, normali, lente")
-	}, words("spente", "veloci", "normali", "lente"))
-	c("zoom", "", "+|-|1-4", "Dimensione delle icone", false, func(a *App, s string) {
+		a.warn(T("Choose: off, fast, normal, slow"))
+	}, words(animNames...))
+	c("zoom", "", "+|-|1-4", "Icon size", false, func(a *App, s string) {
 		switch s {
 		case "+", "":
 			a.zoom(1)
@@ -94,160 +95,186 @@ func init() {
 			a.zoom(max(1, min(4, n)) - 1 - a.cfg.Zoom)
 		}
 	})
-	c("trasparente", "transparent", "", "Usa lo sfondo del terminale", false, func(a *App, _ string) {
-		if a.term.win != nil {
-			a.warn("Vale solo nel terminale, con verso-tui")
-			return
-		}
-		a.cfg.Transparent = !a.cfg.Transparent
-		a.paint.prev = nil
-	})
-	c("carattere", "textsize font", "+|-|0", "Dimensione del testo (finestra)", false, func(a *App, s string) {
+	c("textsize|carattere", "textsize font", "+|-|0", "Text size", false, func(a *App, s string) {
 		a.textSize(map[string]int{"+": 1, "": 1, "-": -1}[s])
 	}, words("+", "-", "0"))
-	c("artcraft", "craft pdfcraft photocraft", "", "Apri i file con le app ArtCraft, se installate (sì/no)", false, func(a *App, _ string) {
+	c("artcraft", "craft pdfcraft photocraft", "", "Open files with the ArtCraft apps, when installed (on/off)", false, func(a *App, _ string) {
 		if a.cfg.NoCraft = !a.cfg.NoCraft; a.cfg.NoCraft {
-			a.say("ArtCraft: no, si usano i programmi predefiniti", "", nil)
+			a.say(T("ArtCraft: off"), "", nil)
 		} else {
-			a.say("ArtCraft: sì, quando l'app è installata", "", nil)
+			a.say(T("ArtCraft: on, when the app is installed"), "", nil)
 		}
 	})
-	c("barra", "sidebar", "", "Mostra o nascondi la barra laterale", false, func(a *App, _ string) { a.cfg.NoSide = !a.cfg.NoSide })
-	c("pannello", "infopanel", "", "Mostra o nascondi il pannello dei dettagli", true, func(a *App, _ string) { a.cfg.Info = !a.cfg.Info })
-	c("ordina", "sort", "nome|dimensione|data|tipo", "Cambia l'ordine (ripeti per invertire)", false, func(a *App, s string) {
-		if contains([]string{"nome", "dimensione", "data", "tipo"}, s) {
+	c("sidebar|barra", "sidebar", "", "Show or hide the sidebar", false, func(a *App, _ string) { a.cfg.NoSide = !a.cfg.NoSide })
+	c("infopanel|pannello", "infopanel", "", "Show or hide the details panel", true, func(a *App, _ string) { a.cfg.Info = !a.cfg.Info })
+	c("sort|ordina", "sort", "name|size|date|type", "Change the sorting (repeat to reverse)", false, func(a *App, s string) {
+		if s = newID(s); contains([]string{"name", "size", "date", "type"}, s) {
 			a.setSort(s)
 		} else {
 			a.sortMenu(-1, 0)
 		}
-	}, words("nome", "dimensione", "data", "tipo"))
-	c("nascosti", "hidden", "", "Mostra o nascondi i file nascosti", false, func(a *App, _ string) { a.toggleHidden() })
-	// guardare
-	c("gira", "info dettagli flip proprieta retro", "", "Gira il file e mostra i dettagli sul retro", false, func(a *App, _ string) { a.showCard(a.pane(), a.pane().current(), true) })
-	c("anteprima", "preview quicklook guarda", "", "Guarda il file senza aprirlo", false, func(a *App, _ string) { a.showCard(a.pane(), a.pane().current(), false) })
-	// muoversi
-	c("vai", "cd go jump z", "cartella", "Vai a una cartella; bastano poche lettere di quelle già visitate", false, func(a *App, s string) { a.jump(s) }, dirSugg)
-	c("home", "", "", "Vai alla tua Home", false, func(a *App, _ string) { a.goTo(a.pane(), home, "jump") })
-	c("su", "up", "", "Cartella superiore", false, func(a *App, _ string) { a.up(a.pane()) })
-	c("indietro", "back", "", "Torna indietro", false, func(a *App, _ string) { a.back(a.pane(), -1) })
-	c("avanti", "forward", "", "Vai avanti", false, func(a *App, _ string) { a.back(a.pane(), 1) })
-	c("recenti", "recent", "", "File aperti di recente", false, func(a *App, _ string) { a.goTo(a.pane(), lRecent, "jump") })
-	c("cestino", "trash", "", "Apri il cestino", false, func(a *App, _ string) { a.goTo(a.pane(), lTrash, "jump") })
-	c("preferito", "bookmark", "", "Aggiungi o togli questa cartella dai preferiti", false, func(a *App, _ string) { a.toggleBookmark(a.bookTarget()) })
-	c("scheda", "tab", "[cartella]", "Apri una nuova scheda", false, func(a *App, s string) {
+	}, words("name|nome", "size|dimensione", "date|data", "type|tipo"))
+	c("settings|impostazioni", "preferences options opzioni config", "", "Every setting of verso", false, func(a *App, _ string) { a.push(&Settings{}) })
+	c("icon|icona", "emblem", "", "Choose the icon and colour of the selected items", false, func(a *App, _ string) {
+		if l := a.pane().targets(); len(l) > 0 && !l[0].arc && l[0].trash == nil {
+			a.push(newIconBox(l))
+		}
+	})
+	c("language|lingua", "", "en|it", "Change the language", false, func(a *App, s string) { a.setLanguage(strings.ToLower(s)) }, words("en", "it"))
+	c("hidden|nascosti", "hidden", "", "Show or hide hidden files", false, func(a *App, _ string) { a.toggleHidden() })
+	// looking
+	c("flip|gira", "info dettagli flip proprieta retro", "", "Flip the file and see the details on its back", false, func(a *App, _ string) { a.showCard(a.pane(), a.pane().current(), true) })
+	c("preview|anteprima", "preview quicklook guarda", "", "Look at the file without opening it", false, func(a *App, _ string) { a.showCard(a.pane(), a.pane().current(), false) })
+	// moving around
+	c("go|vai", "cd go jump z", "folder", "Go to a folder; a few letters of a visited one are enough", false, func(a *App, s string) { a.jump(s) }, dirSugg)
+	c("home", "", "", "Go to your Home", false, func(a *App, _ string) { a.goTo(a.pane(), home, "jump") })
+	c("up|su", "up", "", "Parent folder", false, func(a *App, _ string) { a.up(a.pane()) })
+	c("back|indietro", "back", "", "Go back", false, func(a *App, _ string) { a.back(a.pane(), -1) })
+	c("forward|avanti", "forward", "", "Go forward", false, func(a *App, _ string) { a.back(a.pane(), 1) })
+	c("recent|recenti", "recent", "", "Recently opened files", false, func(a *App, _ string) { a.goTo(a.pane(), lRecent, "jump") })
+	c("trash|cestino", "trash", "", "Open the trash", false, func(a *App, _ string) { a.goTo(a.pane(), lTrash, "jump") })
+	c("bookmark|preferito", "bookmark", "", "Add or remove this folder from the bookmarks", false, func(a *App, _ string) { a.toggleBookmark(a.bookTarget()) })
+	c("tab|scheda", "tab", "[folder]", "Open a new tab", false, func(a *App, s string) {
 		if s == "" {
 			s = a.tabLoc()
 		}
 		a.addTab(untilde(s))
 	}, dirSugg)
-	c("chiudi", "close", "", "Chiudi la scheda", false, func(a *App, _ string) { a.closeTab(a.tab) })
-	c("dividi", "split", "", "Affianca due cartelle", true, func(a *App, _ string) { a.toggleSplit() })
-	// cercare
-	c("cerca", "find search", "testo ext:pdf dim:>10M data:<7g tipo:immagine", "Cerca nelle sottocartelle", false, func(a *App, s string) {
+	c("close|chiudi", "close", "", "Close the tab", false, func(a *App, _ string) { a.closeTab(a.tab) })
+	c("split|dividi", "split", "", "Two folders side by side", true, func(a *App, _ string) { a.toggleSplit() })
+	// searching
+	c("search|cerca", "find search", "text ext:pdf size:>10M date:<7d type:image", "Search the subfolders", false, func(a *App, s string) {
 		if s == "" {
 			a.startSearch()
 		} else {
 			a.searchDeep(s)
 		}
 	})
-	c("testo", "grep contenuto", "parole", "Cerca dentro i file", false, func(a *App, s string) {
+	c("grep|testo", "grep contenuto", "words", "Search inside files", false, func(a *App, s string) {
 		if s != "" {
-			a.searchDeep("testo:" + s)
+			a.searchDeep("text:" + s)
 		}
 	})
-	c("filtra", "filter", "testo", "Mostra solo i file che corrispondono", false, func(a *App, s string) { a.pane().query = s; a.refilter(a.pane()) })
-	c("doppioni", "duplicati duplicates", "", "Trova i file identici in questa cartella", true, func(a *App, _ string) {
+	c("filter|filtra", "filter", "text", "Show only matching files", false, func(a *App, s string) { a.pane().query = s; a.refilter(a.pane()) })
+	c("duplicates|doppioni", "duplicati duplicates", "", "Find identical files in this folder", true, func(a *App, _ string) {
 		if isReal(a.pane().loc) {
-			a.goTo(a.pane(), "doppi:"+a.pane().loc, "jump")
+			a.goTo(a.pane(), "dupes:"+a.pane().loc, "jump")
 		} else {
-			a.warn("Apri prima la cartella in cui cercare i doppioni")
+			a.warn(T("First open the folder to scan for duplicates"))
 		}
 	})
-	// file
-	c("nuova-cartella", "mkdir", "nome", "Crea una cartella (anche a/b/c)", false, func(a *App, s string) { a.newItem(s, true) })
-	c("nuovo-file", "touch", "nome", "Crea un file vuoto", false, func(a *App, s string) { a.newItem(s, false) })
-	c("rinomina", "rename bulk", "", "Rinomina; con più file selezionati, tutti insieme", false, func(a *App, _ string) { a.askRename() })
-	c("copia", "copy", "", "Copia negli appunti", false, func(a *App, _ string) { a.doCopy(false) })
-	c("taglia", "cut", "", "Taglia, per spostare", false, func(a *App, _ string) { a.doCopy(true) })
-	c("incolla", "paste", "", "Incolla qui", false, func(a *App, _ string) { a.doPaste() })
-	c("duplica", "duplicate", "", "Crea una copia qui accanto", false, func(a *App, _ string) { a.transfer(paths(a.pane().targets()), a.pane().loc, false) })
-	c("copia-in", "copyto cp", "cartella", "Copia la selezione in una cartella", false, func(a *App, s string) { a.sendTo(s, false) }, dirSugg)
-	c("sposta-in", "moveto mv", "cartella", "Sposta la selezione in una cartella", false, func(a *App, s string) { a.sendTo(s, true) }, dirSugg)
-	c("cestina", "delete rm", "", "Sposta nel cestino", false, func(a *App, _ string) { a.doTrash(paths(a.pane().targets())) })
-	c("elimina", "shred", "", "Elimina per sempre, senza cestino", false, func(a *App, _ string) { a.doDelete(a.pane().targets()) })
-	c("ripristina", "restore", "", "Rimetti a posto i file scelti nel cestino", false, func(a *App, _ string) {
+	// files
+	c("mkdir|nuova-cartella", "mkdir", "name", "Create a folder (a/b/c works too)", false, func(a *App, s string) { a.newItem(s, true) })
+	c("touch|nuovo-file", "touch", "name", "Create an empty file", false, func(a *App, s string) { a.newItem(s, false) })
+	c("rename|rinomina", "rename bulk", "", "Rename; with several files selected, all at once", false, func(a *App, _ string) { a.askRename() })
+	c("copy|copia", "copy", "", "Copy to the clipboard", false, func(a *App, _ string) { a.doCopy(false) })
+	c("cut|taglia", "cut", "", "Cut, to move", false, func(a *App, _ string) { a.doCopy(true) })
+	c("paste|incolla", "paste", "", "Paste here", false, func(a *App, _ string) { a.doPaste() })
+	c("duplicate|duplica", "duplicate", "", "Make a copy next to it", false, func(a *App, _ string) { a.transfer(paths(a.pane().targets()), a.pane().loc, false) })
+	c("copy-to|copia-in", "copyto cp", "folder", "Copy the selection to a folder", false, func(a *App, s string) { a.sendTo(s, false) }, dirSugg)
+	c("move-to|sposta-in", "moveto mv", "folder", "Move the selection to a folder", false, func(a *App, s string) { a.sendTo(s, true) }, dirSugg)
+	c("delete|cestina", "delete rm", "", "Move to trash", false, func(a *App, _ string) { a.doTrash(paths(a.pane().targets())) })
+	c("delete-forever|elimina", "shred", "", "Delete forever, skipping the trash", false, func(a *App, _ string) { a.doDelete(a.pane().targets()) })
+	c("restore|ripristina", "restore", "", "Put the files chosen in the trash back", false, func(a *App, _ string) {
 		if a.pane().loc == lTrash {
 			a.doRestore(a.pane().targets())
 		} else {
 			a.goTo(a.pane(), lTrash, "jump")
 		}
 	})
-	c("svuota-cestino", "emptytrash", "", "Elimina tutto ciò che è nel cestino", false, func(a *App, _ string) { a.emptyTrash() })
-	c("annulla", "undo", "", "Annulla l'ultima operazione", false, func(a *App, _ string) { a.doUndo() })
-	c("ripeti", "redo", "", "Ripeti ciò che hai annullato", false, func(a *App, _ string) { a.doRedo() })
-	c("operazioni", "tasks jobs", "", "Copie e spostamenti in corso", false, func(a *App, _ string) { a.push(&Tasks{}) })
-	c("comprimi", "zip compress", "[nome.zip | nome.tar.gz]", "Crea un archivio con la selezione", false, func(a *App, s string) { a.compressSel(s) })
-	c("estrai", "extract unzip", "", "Estrai l'archivio qui", false, func(a *App, _ string) { a.extractSel() })
-	c("etichetta", "tag", "colore", "Metti o togli un'etichetta colorata (le stesse di Dolphin)", false, func(a *App, s string) {
+	c("empty-trash|svuota-cestino", "emptytrash", "", "Delete everything in the trash", false, func(a *App, _ string) { a.emptyTrash() })
+	c("undo|annulla", "undo", "", "Undo the last operation", false, func(a *App, _ string) { a.doUndo() })
+	c("redo|ripeti", "redo", "", "Redo what you undid", false, func(a *App, _ string) { a.doRedo() })
+	c("tasks|operazioni", "tasks jobs", "", "Copies and moves in progress", false, func(a *App, _ string) { a.push(&Tasks{}) })
+	c("compress|comprimi", "zip compress", "[name.zip | name.tar.gz]", "Create an archive from the selection", false, func(a *App, s string) { a.compressSel(s) })
+	c("extract|estrai", "extract unzip", "", "Extract the archive here", false, func(a *App, _ string) { a.extractSel() })
+	c("tag|etichetta", "tag", "colour", "Add or remove a coloured tag (the ones Dolphin uses)", false, func(a *App, s string) {
 		for _, t := range tagNames {
-			if strings.EqualFold(t, s) {
+			if t == tagID(s) {
 				a.toggleTag(a.pane().targets(), t)
 				return
 			}
 		}
 		a.tagMenu(-1, 0)
-	}, words(tagNames...))
-	c("nota", "comment", "testo", "Scrivi un appunto sul retro del file", false, func(a *App, s string) {
+	}, func(_ *App, q string) (out []Sugg) {
+		for _, t := range tagNames {
+			if fuzzy(q, T(t)) > 0 {
+				out = append(out, Sugg{text: T(t), label: T(t)})
+			}
+		}
+		return
+	})
+	c("note|nota", "comment", "text", "Write a note on the back of the file", false, func(a *App, s string) {
 		if e := a.pane().current(); e != nil && !e.arc {
 			if err := setX(e.path, xNote, s); err != nil {
-				a.warn("Nota non salvata: " + why(err))
+				a.warn(T("Note not saved: ") + why(err))
 				return
 			}
 			a.showCard(a.pane(), e, true)
 		}
 	})
-	c("permessi", "chmod", "755", "Cambia i permessi della selezione", true, func(a *App, s string) {
+	c("chmod|permessi", "chmod", "755", "Change the permissions of the selection", true, func(a *App, s string) {
 		o, err := strconv.ParseUint(s, 8, 12)
 		if err != nil {
-			a.warn("Scrivi i permessi in ottale, per esempio /permessi 644")
+			a.warn(T("Type the permissions in octal, for example /chmod 644"))
 			return
 		}
 		for _, e := range a.pane().targets() {
 			a.chmod(e, modeFromOctal(uint32(o)))
 		}
-		a.say("Permessi: "+s, "Annulla", a.doUndo)
+		a.say(T("Permissions: ")+s, T("Undo"), a.doUndo)
 	}, words("644", "755", "600", "700", "664", "775"))
-	c("collega", "symlink ln", "", "Crea qui collegamenti ai file copiati", true, func(a *App, _ string) { a.linkHere() })
-	c("dimensioni", "du size", "", "Calcola lo spazio occupato dalle cartelle", true, func(a *App, _ string) {
+	c("link|collega", "symlink ln", "", "Create links here to the copied files", true, func(a *App, _ string) { a.linkHere() })
+	c("sizes|dimensioni", "du size", "", "Compute the space used by folders", true, func(a *App, _ string) {
 		p := a.pane()
 		if p.view != VMap {
 			a.setView(p, VList)
 		}
 		a.measure(p)
-		if a.cfg.Sort != "dimensione" {
-			a.setSort("dimensione")
+		if a.cfg.Sort != "size" {
+			a.setSort("size")
 		}
 	})
-	c("confronta", "diff compare", "", "Evidenzia le differenze fra i due riquadri", true, func(a *App, _ string) { a.compare() })
-	c("percorso", "path pwd", "", "Copia il percorso negli appunti di sistema", false, func(a *App, _ string) {
+	c("compare|confronta", "diff compare", "", "Highlight the differences between the two panes", true, func(a *App, _ string) { a.compare() })
+	c("path|percorso", "path pwd", "", "Copy the path to the clipboard", false, func(a *App, _ string) {
 		if l := paths(a.pane().targets()); len(l) > 0 {
 			a.copyText(strings.Join(l, "\n"))
 		}
 	})
-	// aprire ed eseguire
-	c("apri", "open", "", "Apri con il programma predefinito", false, func(a *App, _ string) { a.openEntry(a.pane(), a.pane().current()) })
-	c("apri-con", "openwith", "", "Scegli con quale programma aprire", false, func(a *App, _ string) { a.openWith() })
-	c("modifica", "edit", "", "Apri nell'editor di testo", false, func(a *App, _ string) {
+	// opening and running
+	c("open|apri", "open", "", "Open with the default tool", false, func(a *App, _ string) { a.openEntry(a.pane(), a.pane().current()) })
+	c("open-with|apri-con", "openwith", "", "Choose which program to open it with", false, func(a *App, _ string) { a.openWith(a.pane().current()) })
+	c("edit|modifica", "edit", "", "Open in the text editor", false, func(a *App, _ string) {
 		if e := a.pane().current(); e != nil && !e.isDir && !e.arc {
 			a.edit(e.path)
 		}
 	})
-	c("terminale", "shell", "", "Apri una shell in questa cartella", false, func(a *App, _ string) { a.shell() })
-	c("esegui", "! run", "comando", "Esegui un comando qui ({} = file scelti)", true, func(a *App, s string) { a.runShell(s) })
-	// selezionare
-	c("tutto", "selectall", "", "Seleziona tutto", false, func(a *App, _ string) { a.selectAll() })
-	c("inverti", "invert", "", "Inverti la selezione", false, func(a *App, _ string) { a.invertSel() })
-	c("seleziona", "select glob", "*.jpg", "Seleziona con un modello", false, func(a *App, s string) {
+	c("terminal|terminale", "shell", "", "Open a terminal in this folder", false, func(a *App, _ string) { a.shell() })
+	c("run|esegui", "! run", "command", "Run a command here ({} = selected files)", true, func(a *App, s string) { a.runShell(s) })
+	// music
+	c("play|riproduci", "music musica ascolta", "", "Play all the music in this folder", false, func(a *App, _ string) {
+		var l []string
+		for _, e := range a.pane().items {
+			if e.kind == KAudio && !e.arc {
+				l = append(l, e.path)
+			}
+		}
+		if len(l) == 0 {
+			a.warn(T("There is no music in this folder"))
+			return
+		}
+		a.playList(l, 0)
+	})
+	c("pause|pausa", "", "", "Pause or resume the music", false, func(a *App, _ string) {
+		if a.music != nil {
+			a.musicToggle()
+		}
+	})
+	c("equalizer|equalizzatore", "eq", "", "Adjust bass, mids and treble", false, func(a *App, _ string) { a.push(&EQ{}) })
+	// selecting
+	c("select-all|tutto", "selectall", "", "Select all", false, func(a *App, _ string) { a.selectAll() })
+	c("invert|inverti", "invert", "", "Invert the selection", false, func(a *App, _ string) { a.invertSel() })
+	c("select|seleziona", "select glob", "*.jpg", "Select by pattern", false, func(a *App, s string) {
 		q := parseQuery(s)
 		p := a.pane()
 		for _, e := range p.items {
@@ -255,11 +282,11 @@ func init() {
 				p.sel[e.path] = true
 			}
 		}
-		a.say(plural(len(p.sel), "selezionato", "selezionati"), "", nil)
+		a.say(plural(len(p.sel), T("selected"), T("selected")), "", nil)
 	})
-	c("aggiorna", "refresh reload", "", "Rileggi la cartella", false, func(a *App, _ string) { a.sizes = map[string]int64{}; a.reload() })
-	c("aiuto", "help ?", "", "Tasti e comandi", false, func(a *App, _ string) { a.help() })
-	c("esci", "quit exit q", "", "Chiudi verso", false, func(a *App, _ string) { a.tryQuit() })
+	c("refresh|aggiorna", "refresh reload", "", "Read the folder again", false, func(a *App, _ string) { a.sizes = map[string]int64{}; a.reload() })
+	c("help|aiuto", "help ?", "", "Keys and commands", false, func(a *App, _ string) { a.help() })
+	c("quit|esci", "quit exit q", "", "Quit verso", false, func(a *App, _ string) { a.tryQuit() })
 }
 
 func dirSugg(a *App, q string) (out []Sugg) {
@@ -285,7 +312,7 @@ func dirSugg(a *App, q string) (out []Sugg) {
 		sort.Slice(l, func(i, j int) bool { return l[i].s > l[j].s })
 		for i, x := range l {
 			if i < 10 && exists(x.p) {
-				add(x.p, "già visitata")
+				add(x.p, T("visited before"))
 			}
 		}
 	}
@@ -312,7 +339,7 @@ func dirSugg(a *App, q string) (out []Sugg) {
 }
 func isDir(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }
 
-// ---- azioni usate dai comandi
+// ---- actions used by the commands
 
 func (a *App) resolveDir(s string) string {
 	s = strings.TrimSpace(untilde(s))
@@ -336,7 +363,7 @@ func (a *App) resolveDir(s string) string {
 }
 func (a *App) jump(s string) {
 	if s == "" {
-		a.openCmd("/vai ")
+		a.openCmd(cmdWord("/go |/vai "))
 		return
 	}
 	full := untilde(s)
@@ -350,14 +377,14 @@ func (a *App) jump(s string) {
 	if d := a.resolveDir(s); d != "" {
 		a.goTo(a.pane(), d, "jump")
 	} else {
-		a.warn("Nessuna cartella corrisponde a " + s)
+		a.warn(T("No folder matches ") + s)
 	}
 }
 func (a *App) sendTo(s string, move bool) {
 	if d := a.resolveDir(s); d != "" {
 		a.transfer(paths(a.pane().targets()), d, move)
 	} else {
-		a.warn("Indica una cartella esistente")
+		a.warn(T("Name an existing folder"))
 	}
 }
 func (a *App) zoom(d int) {
@@ -371,7 +398,7 @@ func (a *App) zoom(d int) {
 func (a *App) toggleHidden() {
 	a.cfg.Hidden = !a.cfg.Hidden
 	a.eachPane(a.refilter)
-	a.say(map[bool]string{true: "File nascosti visibili", false: "File nascosti non più visibili"}[a.cfg.Hidden], "", nil)
+	a.say(map[bool]string{true: T("Hidden files are now shown"), false: T("Hidden files are now hidden")}[a.cfg.Hidden], "", nil)
 }
 func (a *App) bookTarget() string {
 	if e := a.pane().current(); e != nil && e.isDir && len(a.pane().sel) == 1 && !e.arc {
@@ -384,13 +411,13 @@ func (a *App) newItem(s string, dir bool) {
 		a.create(s, dir)
 		return
 	}
-	t, d := "Nuovo file", "Senza titolo.txt"
+	t, d := T("New file"), T("Untitled.txt")
 	if dir {
-		t, d = "Nuova cartella", "Nuova cartella"
+		t, d = T("New folder"), T("New folder")
 	}
 	p := a.pane()
 	if !isReal(p.loc) {
-		a.warn("Qui dentro non si può creare nulla")
+		a.warn(T("Nothing can be created in here"))
 		return
 	}
 	f := newField("new", filepath.Base(uniquePath(filepath.Join(p.loc, d))))
@@ -399,9 +426,9 @@ func (a *App) newItem(s string, dir bool) {
 	if !dir {
 		f.keep = len(f.s) - 4
 	}
-	a.push(&Prompt{title: t, f: f, btn: "Crea", ok: func(s string) { a.create(s, dir) }, hint: func(s string) string {
+	a.push(&Prompt{title: t, f: f, btn: T("Create"), ok: func(s string) { a.create(s, dir) }, hint: func(s string) string {
 		if exists(filepath.Join(p.loc, s)) && s != "" {
-			return "Esiste già"
+			return T("It already exists")
 		}
 		if strings.Contains(s, "/") {
 			return ""
@@ -415,7 +442,7 @@ func (a *App) askRename() {
 		return
 	}
 	if len(l) > 1 {
-		a.push(&Batch{l: l, f: [3]*Field{newField("a", ""), newField("b", ""), newField("c", "{nome}")}, sel: 2})
+		a.push(&Batch{l: l, f: [3]*Field{newField("a", ""), newField("b", ""), newField("c", T("{name}"))}, sel: 2})
 		return
 	}
 	e := l[0]
@@ -425,9 +452,9 @@ func (a *App) askRename() {
 		stem = e.name
 	}
 	f.all, f.keep = true, len([]rune(stem))
-	a.push(&Prompt{title: "Rinomina", f: f, btn: "Rinomina", hint: func(s string) string {
+	a.push(&Prompt{title: T("Rename"), f: f, btn: T("Rename"), hint: func(s string) string {
 		if s != e.name && s != "" && exists(filepath.Join(filepath.Dir(e.path), s)) {
-			return "Esiste già"
+			return T("It already exists")
 		}
 		return badName(s)
 	}, ok: func(s string) { a.rename([]pair{{e.path, filepath.Join(filepath.Dir(e.path), s)}}) }})
@@ -448,12 +475,12 @@ func (a *App) compressSel(s string) {
 		s += ".zip"
 	}
 	if badName(s) != "" {
-		a.warn("Nome non valido")
+		a.warn(T("Invalid name"))
 		return
 	}
 	dst := uniquePath(filepath.Join(p.loc, s))
-	t := newTask("comprimi", "Creo "+filepath.Base(dst))
-	a.run(t, "Creato: "+filepath.Base(dst), func() *Record { return t.compress(l, dst) }, a.flashRec)
+	t := newTask("compress", T("Creating ")+filepath.Base(dst))
+	a.run(t, T("Created: ")+filepath.Base(dst), func() *Record { return t.compress(l, dst) }, a.flashRec)
 }
 func (a *App) extractSel() {
 	p := a.pane()
@@ -470,23 +497,23 @@ func (a *App) extractSel() {
 		}
 	}
 	if n == 0 {
-		a.warn("Scegli prima un archivio")
+		a.warn(T("Choose an archive first"))
 	}
 }
 func (a *App) extractTo(f string) {
-	t := newTask("estrai", "Estraggo "+filepath.Base(f))
-	a.run(t, "Estratto: "+filepath.Base(f), func() *Record { return t.extractHere(f, filepath.Dir(f)) }, a.flashRec)
+	t := newTask("extract", T("Extracting ")+filepath.Base(f))
+	a.run(t, T("Extracted: ")+filepath.Base(f), func() *Record { return t.extractHere(f, filepath.Dir(f)) }, a.flashRec)
 }
 func (a *App) linkHere() {
 	if len(a.clip) == 0 || !isReal(a.pane().loc) {
-		a.warn("Prima copia i file da collegare")
+		a.warn(T("Copy the files to link first"))
 		return
 	}
-	rec := &Record{label: "collegamenti"}
+	rec := &Record{label: T("links")}
 	for _, c := range a.clip {
 		d := uniquePath(filepath.Join(a.pane().loc, filepath.Base(c)))
 		if err := os.Symlink(c, d); err != nil {
-			a.warn("Collegamento non creato: " + why(err))
+			a.warn(T("Link not created: ") + why(err))
 			break
 		}
 		rec.created = append(rec.created, d)
@@ -495,13 +522,13 @@ func (a *App) linkHere() {
 		a.pushRec(rec)
 		a.flashRec(rec)
 		a.reload()
-		a.say("Creati "+plural(len(rec.created), "collegamento", "collegamenti"), "Annulla", a.doUndo)
+		a.say(T("Created ")+plural(len(rec.created), T("link"), T("links")), T("Undo"), a.doUndo)
 	}
 }
 func (a *App) compare() {
 	o := a.other()
 	if o == nil {
-		a.warn("Prima affianca due cartelle con /dividi")
+		a.warn(T("First put two folders side by side with /split"))
 		return
 	}
 	a.compared = map[string]Color{}
@@ -527,42 +554,17 @@ func (a *App) compare() {
 	side(p, o)
 	side(o, p)
 	if n == 0 {
-		a.say("Le due cartelle coincidono", "", nil)
+		a.say(T("The two folders match"), "", nil)
 	} else {
-		a.say("Verde: solo da un lato. Giallo: diverso o più recente", "Togli i colori", func() { a.compared = nil })
+		a.say(T("Green: only on one side. Yellow: different or newer"), T("Clear the colours"), func() { a.compared = nil })
 	}
 }
 
 func (a *App) copyText(s string) {
-	if a.term.win != nil {
-		a.term.win.setClip(s)
-		a.say("Percorso negli appunti", "", nil)
-		return
-	}
-	// OSC 52 funziona anche via SSH; se c'è un desktop uso anche gli strumenti di sistema
-	os.Stdout.WriteString("\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(s)) + "\x07")
-	for _, c := range [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "-ib"}} {
-		if c[0] == "wl-copy" && os.Getenv("WAYLAND_DISPLAY") == "" || c[0] != "wl-copy" && os.Getenv("DISPLAY") == "" {
-			continue
-		}
-		if _, err := exec.LookPath(c[0]); err == nil {
-			x := exec.Command(c[0], c[1:]...)
-			x.Stdin = strings.NewReader(s)
-			go x.Run()
-			break
-		}
-	}
-	a.say("Percorso negli appunti", "", nil)
+	a.win.setClip(s)
+	a.say(T("Path copied"), "", nil)
 }
 
-func (a *App) shell() {
-	sh := os.Getenv("SHELL")
-	if sh == "" {
-		sh = "/bin/sh"
-	}
-	a.foreground([]string{sh}, "Scrivi exit per tornare a verso.")
-	a.reload()
-}
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func (a *App) runShell(s string) {
@@ -579,12 +581,12 @@ func (a *App) runShell(s string) {
 	if isReal(p.loc) {
 		dir = p.loc
 	}
-	t := newTask("esegui", "$ "+s)
+	t := newTask("run", "$ "+s)
 	a.tasks = append(a.tasks, t)
 	go func() {
 		c := exec.CommandContext(t.ctx, "sh", "-c", line)
 		c.Dir = dir
-		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // niente accesso al nostro terminale
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // no controlling terminal
 		c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 		c.WaitDelay = time.Second
 		r, w, err := os.Pipe()
@@ -609,9 +611,9 @@ func (a *App) runShell(s string) {
 			txt := strings.TrimRight(stripANSI(string(out)), "\n")
 			if txt == "" {
 				if err != nil {
-					a.warn("Comando non riuscito: " + err.Error())
+					a.warn(T("Command failed: ") + err.Error())
 				} else {
-					a.say("Fatto: "+fit(s, 40), "", nil)
+					a.say(T("Done: ")+fit(s, 40), "", nil)
 				}
 				return
 			}
@@ -620,7 +622,7 @@ func (a *App) runShell(s string) {
 				pg.lines = append(pg.lines, [2]string{"", strings.ReplaceAll(l, "\t", "    ")})
 			}
 			if err != nil {
-				pg.lines = append(pg.lines, [2]string{"Uscita con errore: " + err.Error(), ""})
+				pg.lines = append(pg.lines, [2]string{T("Exited with an error: ") + err.Error(), ""})
 			}
 			a.push(pg)
 		})
@@ -662,7 +664,7 @@ func (a *App) invertSel() {
 	}
 }
 
-// ---- ricerca e percorso
+// ---- search and path
 
 func (a *App) startSearch() {
 	a.input = newField("search", a.pane().query)
@@ -671,7 +673,7 @@ func (a *App) startSearch() {
 func (a *App) endSearch() {
 	p := a.pane()
 	a.input = nil
-	if strings.HasPrefix(p.loc, "cerca:") {
+	if strings.HasPrefix(p.loc, "search:") {
 		a.goTo(p, parentLoc(p.loc), "jump")
 		return
 	}
@@ -681,16 +683,16 @@ func (a *App) endSearch() {
 func (a *App) searchDeep(q string) {
 	p := a.pane()
 	root := p.loc
-	if strings.HasPrefix(root, "cerca:") {
+	if strings.HasPrefix(root, "search:") {
 		root = parentLoc(root)
 	}
 	if !isReal(root) {
-		a.warn("Qui si può solo filtrare")
+		a.warn(T("You can only filter in here"))
 		return
 	}
 	a.input = nil
 	p.query = ""
-	a.goTo(p, "cerca:"+root+"\x00"+q, "jump")
+	a.goTo(p, "search:"+root+"\x00"+q, "jump")
 }
 func (a *App) editPath() {
 	l := a.pane().loc
@@ -701,35 +703,35 @@ func (a *App) editPath() {
 	a.input.all, a.input.keep = true, len(a.input.s)
 }
 
-// ---- menu
+// ---- menus
 
 func (a *App) newMenu(ev Event) {
 	a.push(&Menu{x: ev.x, y: ev.y + 1, items: []Item{
-		{label: "Nuova cartella", key: "Ctrl+N", fn: func() { a.newItem("", true) }},
-		{label: "Nuovo file", fn: func() { a.newItem("", false) }},
+		{label: T("New folder"), key: "Ctrl+N", fn: func() { a.newItem("", true) }},
+		{label: T("New file"), fn: func() { a.newItem("", false) }},
 	}})
 }
 func (a *App) sortMenu(x, y int) {
-	m := &Menu{x: x, y: y, title: "Ordina per"}
-	for i, s := range []string{"nome", "dimensione", "data", "tipo"} {
-		m.items = append(m.items, Item{label: strings.ToUpper(s[:1]) + s[1:], mark: a.cfg.Sort == s, fn: func() { a.setSort(s) }})
+	m := &Menu{x: x, y: y, title: T("Sort by")}
+	for i, s := range []string{"name", "size", "date", "type"} {
+		m.items = append(m.items, Item{label: sortName(s), mark: a.cfg.Sort == s, fn: func() { a.setSort(s) }})
 		if a.cfg.Sort == s {
 			m.sel = i
 		}
 	}
-	m.items = append(m.items, Item{sep: true}, Item{label: "Al contrario", mark: a.cfg.Desc, fn: func() { a.cfg.Desc = !a.cfg.Desc; a.eachPane(a.refilter) }})
+	m.items = append(m.items, Item{sep: true}, Item{label: T("Reversed"), mark: a.cfg.Desc, fn: func() { a.cfg.Desc = !a.cfg.Desc; a.eachPane(a.refilter) }})
 	a.push(m)
 }
 func (a *App) themeMenu() {
 	old := a.th
-	m := &Menu{x: -1, title: "Tema"}
+	m := &Menu{x: -1, title: T("Theme")}
 	for i, t := range themes {
-		m.items = append(m.items, Item{label: t.name, col: t.fold, mark: t == old, fn: func() { a.th, a.cfg.Theme = t, t.id; a.save() }})
-		if t == old {
+		m.items = append(m.items, Item{label: T(t.name), col: t.fold, mark: t.id == a.cfg.Theme, fn: func() { a.cfg.Theme = t.id; a.applyTheme(); a.save() }})
+		if t.id == a.cfg.Theme {
 			m.sel = i
 		}
 	}
-	m.hover = func(i int) { a.th = themes[i] }
+	m.hover = func(i int) { a.th = themes[i].accented(a.cfg.Accent) }
 	m.cancel = func() { a.th = old }
 	a.push(m)
 }
@@ -738,9 +740,9 @@ func (a *App) tagMenu(x, y int) {
 	if len(l) == 0 {
 		return
 	}
-	m := &Menu{x: x, y: y, title: "Etichette"}
+	m := &Menu{x: x, y: y, title: T("Tags")}
 	for _, t := range tagNames {
-		m.items = append(m.items, Item{label: t, col: a.th.tag(t), mark: contains(l[0].tags, t), fn: func() { a.toggleTag(l, t) }})
+		m.items = append(m.items, Item{label: T(t), col: a.th.tag(t), mark: contains(l[0].tags, t), fn: func() { a.toggleTag(l, t) }})
 	}
 	a.push(m)
 }
@@ -754,53 +756,54 @@ func (a *App) contextMenu(p *Pane, x, y int) {
 	m := &Menu{x: x, y: y}
 	add := func(l, k string, fn func()) { m.items = append(m.items, Item{label: l, key: k, fn: fn}) }
 	sep := func() { m.items = append(m.items, Item{sep: true}) }
-	add("Gira e guarda i dettagli", "Tab", func() { a.showCard(p, e, true) })
-	add("Anteprima", "Spazio", func() { a.showCard(p, e, false) })
+	add(T("Flip and see the details"), "Tab", func() { a.showCard(p, e, true) })
+	add(T("Preview"), T("Space"), func() { a.showCard(p, e, false) })
 	if e.trash != nil {
 		sep()
-		add("Ripristina", "", func() { a.doRestore(l) })
-		m.items = append(m.items, Item{label: "Elimina per sempre", danger: true, fn: func() { a.doDelete(l) }})
+		add(T("Restore"), "", func() { a.doRestore(l) })
+		m.items = append(m.items, Item{label: T("Delete forever"), danger: true, fn: func() { a.doDelete(l) }})
 		a.push(m)
 		return
 	}
-	add("Apri", "Invio", func() { a.openEntry(p, e) })
+	add(T("Open"), T("Enter"), func() { a.openEntry(p, e) })
 	if e.isDir {
-		add("Apri in una nuova scheda", "", func() { a.addTab(e.path) })
+		add(T("Open in a new tab"), "", func() { a.addTab(e.path) })
 	} else if !e.arc {
-		add("Apri con…", "", a.openWith)
+		add(T("Open with…"), "", func() { a.openWith(e) })
 	}
 	if !isReal(p.loc) && !e.arc {
-		add("Mostra nella sua cartella", "", func() { a.reveal(p, e.path) })
+		add(T("Show in its folder"), "", func() { a.reveal(p, e.path) })
 	}
 	sep()
-	add("Copia", "Ctrl+C", func() { a.doCopy(false) })
+	add(T("Copy"), "Ctrl+C", func() { a.doCopy(false) })
 	if !e.arc {
-		add("Taglia", "Ctrl+X", func() { a.doCopy(true) })
+		add(T("Cut"), "Ctrl+X", func() { a.doCopy(true) })
 		if len(a.clip) > 0 && isReal(p.loc) {
-			add("Incolla qui", "Ctrl+V", a.doPaste)
+			add(T("Paste here"), "Ctrl+V", a.doPaste)
 		}
-		add("Rinomina…", "F2", a.askRename)
+		add(T("Rename…"), "F2", a.askRename)
 		if isReal(p.loc) {
-			add("Duplica", "", func() { a.transfer(paths(l), p.loc, false) })
+			add(T("Duplicate"), "", func() { a.transfer(paths(l), p.loc, false) })
 		}
 		if o := a.other(); o != nil && isReal(o.loc) {
-			add("Copia nell'altro riquadro", "F5", func() { a.transfer(paths(l), o.loc, false) })
-			add("Sposta nell'altro riquadro", "F6", func() { a.transfer(paths(l), o.loc, true) })
+			add(T("Copy to the other pane"), "F5", func() { a.transfer(paths(l), o.loc, false) })
+			add(T("Move to the other pane"), "F6", func() { a.transfer(paths(l), o.loc, true) })
 		}
 		sep()
 		if !e.isDir && arcFormat(e.name) != "" {
-			add("Estrai qui", "", a.extractSel)
+			add(T("Extract here"), "", a.extractSel)
 		}
 		if isReal(p.loc) {
-			add("Comprimi in zip", "", func() { a.compressSel("") })
+			add(T("Compress to zip"), "", func() { a.compressSel("") })
 		}
-		add("Etichette…", "", func() { a.tagMenu(x, y) })
+		add(T("Tags…"), "", func() { a.tagMenu(x, y) })
 		if e.isDir {
-			add("Aggiungi ai preferiti", "", func() { a.toggleBookmark(e.path) })
+			add(a.bookLabel(e.path), "", func() { a.toggleBookmark(e.path) })
 		}
-		add("Copia il percorso", "", func() { a.copyText(strings.Join(paths(l), "\n")) })
+		add(T("Change the icon…"), "", func() { a.push(newIconBox(l)) })
+		add(T("Copy the path"), "", func() { a.copyText(strings.Join(paths(l), "\n")) })
 		sep()
-		m.items = append(m.items, Item{label: "Sposta nel cestino", key: "Canc", danger: true, fn: func() { a.doTrash(paths(l)) }})
+		m.items = append(m.items, Item{label: T("Move to trash"), key: T("Del"), danger: true, fn: func() { a.doTrash(paths(l)) }})
 	}
 	a.push(m)
 }
@@ -808,127 +811,70 @@ func (a *App) voidMenu(p *Pane, x, y int) {
 	m := &Menu{x: x, y: y}
 	add := func(l, k string, fn func()) { m.items = append(m.items, Item{label: l, key: k, fn: fn}) }
 	if p.loc == lTrash {
-		add("Svuota cestino", "", a.emptyTrash)
+		add(T("Empty trash"), "", a.emptyTrash)
 	} else {
 		if isReal(p.loc) {
-			add("Nuova cartella", "Ctrl+N", func() { a.newItem("", true) })
-			add("Nuovo file", "", func() { a.newItem("", false) })
+			add(T("New folder"), "Ctrl+N", func() { a.newItem("", true) })
+			add(T("New file"), "", func() { a.newItem("", false) })
 			if len(a.clip) > 0 {
-				add("Incolla", "Ctrl+V", a.doPaste)
+				add(T("Paste"), "Ctrl+V", a.doPaste)
 			}
 			m.items = append(m.items, Item{sep: true})
-			add("Apri una shell qui", "F4", a.shell)
-			add("Aggiungi ai preferiti", "", func() { a.toggleBookmark(p.loc) })
+			add(T("Open a terminal here"), "F4", a.shell)
+			add(a.bookLabel(p.loc), "Ctrl+D", func() { a.toggleBookmark(p.loc) })
 		}
-		add("Seleziona tutto", "Ctrl+A", a.selectAll)
+		add(T("Select all"), "Ctrl+A", a.selectAll)
 	}
-	add("Ordina per…", "", func() { a.sortMenu(x, y) })
-	m.items = append(m.items, Item{label: "File nascosti", mark: a.cfg.Hidden, fn: a.toggleHidden})
+	add(T("Sort by…"), "", func() { a.sortMenu(x, y) })
+	m.items = append(m.items, Item{label: T("Hidden files"), mark: a.cfg.Hidden, fn: a.toggleHidden}, Item{sep: true}, Item{label: T("Settings"), key: "Ctrl+,", fn: func() { a.push(&Settings{}) }})
 	a.push(m)
 }
 func (a *App) sideMenu(s Side, ev Event) {
 	m := &Menu{x: ev.x, y: ev.y}
 	if s.loc != "" {
-		m.items = append(m.items, Item{label: "Apri", fn: func() { a.openSide(s) }}, Item{label: "Apri in una nuova scheda", fn: func() { a.addTab(s.loc) }})
+		m.items = append(m.items, Item{label: T("Open"), fn: func() { a.openSide(s) }}, Item{label: T("Open in a new tab"), fn: func() { a.addTab(s.loc) }})
+	}
+	if s.loc == lAddBook {
+		a.toggleBookmark(a.bookTarget())
+		return
+	}
+	if isReal(s.loc) && s.dev == "" {
+		m.items = append(m.items, Item{label: T("Change the icon…"), fn: func() {
+			if e, err := newEntry(s.loc); err == nil {
+				a.push(newIconBox([]*Entry{e}))
+			}
+		}})
 	}
 	if s.bm {
-		m.items = append(m.items, Item{label: "Togli dai preferiti", fn: func() { a.toggleBookmark(s.loc) }})
+		up := func(d int) func() {
+			return func() {
+				l := a.cfg.Bookmarks
+				for i, b := range l {
+					if j := i + d; b == s.loc && j >= 0 && j < len(l) {
+						l[i], l[j] = l[j], l[i]
+						break
+					}
+				}
+				a.refreshSide()
+			}
+		}
+		m.items = append(m.items, Item{label: T("Move up"), fn: up(-1)}, Item{label: T("Move down"), fn: up(1)})
+		m.items = append(m.items, Item{label: T("Remove from bookmarks"), fn: func() { a.toggleBookmark(s.loc) }})
 	}
 	if s.loc == lTrash {
-		m.items = append(m.items, Item{label: "Svuota cestino", danger: true, fn: a.emptyTrash})
+		m.items = append(m.items, Item{label: T("Empty trash"), danger: true, fn: a.emptyTrash})
 	}
 	if s.dev != "" && s.rem {
 		if s.loc != "" {
-			m.items = append(m.items, Item{label: "Scollega", fn: func() { a.mount(s.dev, false) }})
+			m.items = append(m.items, Item{label: T("Eject"), fn: func() { a.mount(s.dev, false) }})
 		} else {
-			m.items = append(m.items, Item{label: "Collega", fn: func() { a.mount(s.dev, true) }})
+			m.items = append(m.items, Item{label: T("Mount"), fn: func() { a.mount(s.dev, true) }})
 		}
 	}
 	a.push(m)
 }
 
-// openWith legge i programmi installati dai file .desktop
-func (a *App) openWith() {
-	e := a.pane().current()
-	if e == nil || e.isDir || e.arc || e.trash != nil {
-		return
-	}
-	mt := mimeOf(e)
-	fam := strings.Split(mt, "/")[0] + "/"
-	m := &Menu{x: -1, title: "Apri " + fit(e.name, 30) + " con"}
-	seen := map[string]bool{}
-	var exact, near []Item
-	dirs := []string{filepath.Join(home, ".local/share"), "/usr/local/share", "/usr/share", "/var/lib/flatpak/exports/share", filepath.Join(home, ".local/share/flatpak/exports/share"), "/var/lib/snapd/desktop"}
-	for _, d := range strings.Split(os.Getenv("XDG_DATA_DIRS"), ":") {
-		if filepath.IsAbs(d) {
-			dirs = append(dirs, d)
-		}
-	}
-	for _, d := range dirs {
-		l, _ := filepath.Glob(filepath.Join(d, "applications", "*.desktop"))
-		for _, f := range l {
-			if seen[filepath.Base(f)] {
-				continue
-			}
-			seen[filepath.Base(f)] = true
-			b, _ := os.ReadFile(f)
-			kv := map[string]string{}
-			sec := ""
-			for _, ln := range strings.Split(string(b), "\n") {
-				if strings.HasPrefix(ln, "[") {
-					sec = ln
-				}
-				if k, v, ok := strings.Cut(ln, "="); ok && sec == "[Desktop Entry]" {
-					kv[strings.TrimSpace(k)] = strings.TrimSpace(v)
-				}
-			}
-			if kv["NoDisplay"] == "true" || kv["Hidden"] == "true" || kv["Exec"] == "" {
-				continue
-			}
-			nm := kv["Name[it]"]
-			if nm == "" {
-				nm = kv["Name"]
-			}
-			argv, term := desktopArgv(kv["Exec"], e.path), kv["Terminal"] == "true"
-			if len(argv) == 0 {
-				continue
-			}
-			it := Item{label: nm, fn: func() {
-				a.remember(e.path)
-				if term {
-					a.foreground(argv, "")
-				} else if err := a.detach(argv...); err != nil {
-					a.warn("Non parte: " + err.Error())
-				}
-			}}
-			if strings.Contains(";"+kv["MimeType"], ";"+mt+";") || strings.HasSuffix(kv["MimeType"], ";"+mt) {
-				exact = append(exact, it)
-			} else if strings.Contains(kv["MimeType"], fam) {
-				near = append(near, it)
-			}
-		}
-	}
-	m.items = exact
-	if len(near) > 0 && len(exact) > 0 {
-		m.items = append(m.items, Item{sep: true})
-	}
-	m.items = append(m.items, near...)
-	if len(m.items) > 0 {
-		m.items = append(m.items, Item{sep: true})
-	}
-	m.items = append(m.items, Item{label: "Editor di testo", fn: func() { a.edit(e.path) }},
-		Item{label: "Altro comando…", fn: func() {
-			a.push(&Prompt{title: "Apri con il comando", f: newField("cmd", ""), btn: "Apri", ok: func(s string) {
-				if f := strings.Fields(s); len(f) > 0 {
-					a.foreground(append(f, e.path), "")
-					a.reload()
-				}
-			}})
-		}})
-	a.push(m)
-}
-
-// desktopArgv divide la riga Exec senza passare da una shell: il nome del file non può iniettare comandi.
+// desktopArgv splits the Exec line without a shell: a file name cannot inject commands.
 func desktopArgv(line, file string) (out []string) {
 	var cur strings.Builder
 	q, has, put := false, false, false
@@ -965,34 +911,34 @@ func desktopArgv(line, file string) (out []string) {
 }
 
 func (a *App) help() {
-	h := [][2]string{{"Sempre", ""},
-		{"/", "Scrivi un comando"}, {"Spazio", "Anteprima senza aprire"}, {"Tab", "Gira il file: dettagli sul retro (con due riquadri: cambia lato)"},
-		{"Alt+Invio", "Gira il file, sempre"}, {"Invio, doppio clic", "Apri"}, {"Backspace", "Cartella superiore"},
-		{"Alt+← Alt+→", "Indietro e avanti"}, {"Frecce, Maiusc+frecce", "Muoviti, estendi la selezione"}, {"Ctrl+Spazio, Ins", "Seleziona o deseleziona"},
-		{"Ctrl+A C X V", "Tutto, copia, taglia, incolla"}, {"Ctrl+Z Ctrl+Y", "Annulla e ripeti, anche spostamenti e cestino"},
-		{"F2", "Rinomina; con più file scelti, tutti insieme"}, {"Canc, Maiusc+Canc", "Cestino, elimina per sempre"},
-		{"Ctrl+F", "Filtra; Invio cerca nelle sottocartelle"}, {"Ctrl+P", "Salta a una cartella già visitata"}, {"Ctrl+L", "Scrivi il percorso"},
-		{"Ctrl+T Ctrl+W Alt+1…9", "Schede"}, {"Ctrl+N", "Nuova cartella"}, {"Ctrl+R", "Aggiorna"}, {"+ e − con Ctrl+rotella", "Dimensione delle icone"},
-		{"Maiusc+Tab", "Passa alla barra laterale"}, {"F3 F4 F9", "Due riquadri, shell, barra laterale"}, {"Ctrl+Q", "Esci"}, {"", ""},
-		{"Mouse", ""}, {"Trascina", "Sposta (con Ctrl copia); fermati su una cartella per aprirla"}, {"Trascina nel vuoto", "Seleziona un'area"},
-		{"Tasto destro", "Menu"}, {"Tasto centrale", "Apri in una nuova scheda"}, {"Tasti laterali", "Indietro e avanti"}, {"", ""},
-		{"Solo in modalità avanzata", ""}, {"h j k l, g g, G", "Muoviti come in vim"}, {"y d p u", "Copia, taglia, incolla, annulla"}, {"x", "Sposta nel cestino"},
-		{"r a", "Rinomina, nuova cartella"}, {"v V", "Seleziona, inverti"}, {"f z", "Filtra, salta a una cartella"}, {"1…6", "Cambia vista"},
-		{"s m b", "Ordina, etichetta, preferito"}, {". R", "File nascosti, aggiorna"}, {"e o c", "Modifica, apri con, copia percorso"}, {"t w", "Nuova scheda, operazioni"},
-		{"!", "Esegui un comando ({} = file scelti)"}, {"= ~ - [ ]", "Confronta, Home, superiore, indietro, avanti"}, {"F5 F6", "Copia e sposta nell'altro riquadro"}, {"q", "Esci"}, {"", ""},
-		{"Nella ricerca", ""}, {"ext:pdf,odt", "Per estensione"}, {"tipo:immagine", "Per tipo"}, {"dim:>10M dim:<1k", "Per dimensione"},
-		{"data:<7g data:>1a", "Per età: h ore, g giorni, s settimane, m mesi, a anni"}, {"tag:Rosso", "Per etichetta"}, {"testo:parola", "Dentro i file (sempre per ultimo)"}, {"*.jpg", "Con i caratteri jolly"}, {"", ""}, {"Comandi", ""}}
+	h := [][2]string{{T("Everywhere"), ""},
+		{"/", T("Type a command")}, {T("Space"), T("Preview without opening")}, {"Tab", T("Flip the file: details on its back (with two panes: switch side)")},
+		{T("Alt+Enter"), T("Flip the file, always")}, {T("Enter, double click"), T("Open")}, {"Backspace", T("Parent folder")},
+		{"Alt+← Alt+→", T("Back and forward")}, {T("Arrows, Shift+arrows"), T("Move, extend the selection")}, {T("Ctrl+Space, Ins"), T("Select or deselect")},
+		{"Ctrl+A C X V", T("All, copy, cut, paste")}, {"Ctrl+Z Ctrl+Y", T("Undo and redo, moves and trash included")},
+		{"F2", T("Rename; with several files, all at once")}, {T("Del, Shift+Del"), T("Trash, delete forever")},
+		{"Ctrl+F", T("Filter; Enter searches the subfolders")}, {"Ctrl+P", T("Jump to a visited folder")}, {"Ctrl+L", T("Type the path")},
+		{"Ctrl+T Ctrl+W Alt+1…9", T("Tabs")}, {"Ctrl+N", T("New folder")}, {"Ctrl+R", T("Refresh")}, {T("+ and −, Ctrl+wheel"), T("Icon size")},
+		{T("Shift+Tab"), T("Go to the sidebar")}, {"F3 F4 F9", T("Two panes, terminal, sidebar")}, {"Ctrl+D", T("Add or remove a bookmark")}, {"Ctrl+,", T("Settings")}, {"Ctrl+Q", T("Quit")}, {"", ""},
+		{"Mouse", ""}, {T("Drag"), T("Move (Ctrl copies); pause on a folder to open it")}, {T("Drag on empty space"), T("Select an area")},
+		{T("Right button"), "Menu"}, {T("Middle button"), T("Open in a new tab")}, {T("Side buttons"), T("Back and forward")}, {"", ""},
+		{T("Advanced mode only"), ""}, {"h j k l, g g, G", T("Move like in vim")}, {"y d p u", T("Copy, cut, paste, undo")}, {"x", T("Move to trash")},
+		{"r a", T("Rename, new folder")}, {"v V", T("Select, invert")}, {"f z", T("Filter, jump to a folder")}, {"1…6", T("Change view")},
+		{"s m b", T("Sort, tag, bookmark")}, {". R", T("Hidden files, refresh")}, {"e o c", T("Edit, open with, copy path")}, {"t w", T("New tab, tasks")},
+		{"!", T("Run a command ({} = selected files)")}, {"= ~ - [ ]", T("Compare, Home, parent, back, forward")}, {"F5 F6", T("Copy and move to the other pane")}, {"q", T("Quit")}, {"", ""},
+		{T("In a search"), ""}, {"ext:pdf,odt", T("By extension")}, {T("type:image"), T("By kind")}, {T("size:>10M size:<1k"), T("By size")},
+		{T("date:<7d date:>1y"), T("By age: h hours, d days, w weeks, m months, y years")}, {T("tag:Red"), T("By tag")}, {T("text:word"), T("Inside files (always last)")}, {"*.jpg", T("With wildcards")}, {"", ""}, {T("Commands"), ""}}
 	for _, c := range commands {
-		s := c.desc
+		s := T(c.desc)
 		if c.adv {
-			s += " (avanzata)"
+			s += T(" (advanced)")
 		}
-		h = append(h, [2]string{fit("/"+c.name+" "+c.arg, 30), s})
+		h = append(h, [2]string{fit("/"+c.nm()+" "+T(c.arg), 30), s})
 	}
-	a.push(&Page{title: "Aiuto", lines: h})
+	a.push(&Page{title: T("Help"), lines: h})
 }
 
-// ---- riga di comando
+// ---- command line
 
 type CmdLine struct {
 	f     *Field
@@ -1014,7 +960,7 @@ func (c *CmdLine) split() (*Command, string, bool) {
 	n, arg, sp := strings.Cut(s, " ")
 	n = strings.ToLower(n)
 	for _, x := range commands {
-		if x.name == n || contains(strings.Fields(x.alias), n) {
+		if isWord(x.name, n) || contains(strings.Fields(x.alias), n) {
 			return x, strings.TrimSpace(arg), sp
 		}
 	}
@@ -1033,7 +979,7 @@ func (c *CmdLine) update(a *App) {
 	if sp {
 		if cmd != nil && cmd.comp != nil {
 			for _, g := range cmd.comp(a, arg) {
-				g.text = "/" + cmd.name + " " + g.text
+				g.text = "/" + cmd.nm() + " " + g.text
 				c.sugg = append(c.sugg, g)
 			}
 		}
@@ -1046,16 +992,19 @@ func (c *CmdLine) update(a *App) {
 	}
 	var l []sc
 	for i, x := range commands {
-		n := fuzzy(q, x.name) * 2
+		n := fuzzy(q, x.nm()) * 2
+		if n == 0 {
+			n = fuzzy(q, x.name)
+		}
 		for _, w := range strings.Fields(x.alias) {
 			if strings.HasPrefix(w, strings.ToLower(q)) && q != "" {
 				n = max(n, 1900)
 			}
 		}
-		if x.name == q {
+		if isWord(x.name, q) {
 			n = 5000
 		}
-		if n == 0 || x.adv && !a.cfg.Advanced && x.name != q {
+		if n == 0 || x.adv && !a.cfg.Advanced && !isWord(x.name, q) {
 			continue
 		}
 		if q == "" {
@@ -1065,7 +1014,7 @@ func (c *CmdLine) update(a *App) {
 	}
 	sort.SliceStable(l, func(i, j int) bool { return l[i].n > l[j].n })
 	for _, x := range l {
-		c.sugg = append(c.sugg, Sugg{text: "/" + x.c.name, label: "/" + x.c.name + " " + x.c.arg, desc: x.c.desc, needArg: x.c.arg != "" && !strings.HasPrefix(x.c.arg, "[")})
+		c.sugg = append(c.sugg, Sugg{text: "/" + x.c.nm(), label: "/" + x.c.nm() + " " + T(x.c.arg), desc: T(x.c.desc), needArg: x.c.arg != "" && !strings.HasPrefix(x.c.arg, "[")})
 	}
 }
 func (c *CmdLine) draw(a *App) {
@@ -1105,7 +1054,7 @@ func (c *CmdLine) draw(a *App) {
 			b.set(0, rr.y, '▌', t.accent, bg)
 		}
 		lw := 34
-		if s.desc == "" || s.desc == "già visitata" {
+		if s.desc == "" || s.desc == T("visited before") {
 			lw = w - 20
 		}
 		n, arg, _ := strings.Cut(s.label, " ")
@@ -1161,7 +1110,7 @@ func (c *CmdLine) run(a *App) {
 	}
 	cmd, arg, _ := c.split()
 	if cmd == nil {
-		a.warn("Comando sconosciuto: " + s + ". Scrivi / per l'elenco")
+		a.warn(T("Unknown command: ") + s + T(". Type / for the list"))
 		return
 	}
 	cmd.run(a, arg)
@@ -1196,7 +1145,7 @@ func (c *CmdLine) key(a *App, ev Event) {
 			c.sel--
 			return
 		}
-		if c.hist > 0 { // in cima: scorre i comandi già usati
+		if c.hist > 0 { // at the top: goes through past commands
 			c.hist--
 			c.f.set(a.cfg.CmdHist[c.hist])
 		}

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -27,7 +28,7 @@ const (
 	VMap
 )
 
-var viewNames = []string{"icone", "compatta", "elenco", "colonne", "galleria", "mappa"}
+var viewNames = []string{"icons|icone", "compact|compatta", "list|elenco", "columns|colonne", "gallery|galleria", "map|mappa"}
 var viewGlyph = []string{"▦", "▤", "≡", "▥", "▣", "◫"}
 
 type Visit struct {
@@ -35,22 +36,45 @@ type Visit struct {
 	Last int64
 }
 type Config struct {
-	Advanced, Hidden, Transparent, NoSide, Info bool
-	Welcomed                                    bool
-	Theme                                       string
-	Anim                                        int // 0 spente, 1 veloci, 2 normali, 3 lente
-	Zoom                                        int
-	BaseView, AdvView                           View
-	Sort                                        string
-	Desc                                        bool
-	Bookmarks                                   []string
-	Tabs                                        []string
-	Visits                                      map[string]Visit
-	Recent                                      []string
-	Tagged                                      map[string][]string
-	CmdHist                                     []string
-	Text, WinW, WinH                            int  // finestra: dimensione del testo e misure
-	NoCraft                                     bool // non preferire le app ArtCraft
+	Advanced, Hidden, NoSide, Info bool
+	Welcomed                       bool
+	Theme                          string
+	Anim                           int // 0 off, 1 fast, 2 normal, 3 slow
+	Zoom                           int
+	BaseView, AdvView              View
+	Sort                           string
+	Desc                           bool
+	Bookmarks                      []string
+	Tabs                           []string
+	Visits                         map[string]Visit
+	Recent                         []string
+	Tagged                         map[string][]string
+	CmdHist                        []string
+	Text, WinW, WinH               int  // window: text size and geometry
+	NoCraft                        bool // do not prefer the ArtCraft apps
+
+	Lang                  string            // en, it; empty = the desktop's language
+	Openers               map[string]string // kind or ".ext" -> builtin, craft, system, app:<desktop file>
+	OneClick, AdvSettings bool
+	StartAt               string // "" the tabs of last time, home, or a folder
+
+	// looks
+	Accent, FolderColor, Palette  string
+	Dots                          int
+	Looks                         map[string]string // icons of items on drives without extended attributes
+	NoEmblems, SideMono, NoThumbs bool
+	ThumbMax                      int
+
+	// player
+	Volume, Repeat, Vis, SlideSecs                    int
+	Shuffle, NoWave, EQ, NoResume, VideoNext, NoHWDec bool
+	EQPre                                             float64
+	EQBands                                           []float64
+	AudioEngine, SubLang, AudioLang, MPVArgs          string
+
+	// editor
+	Editor            string
+	PlainVim, EasyVim bool
 }
 
 func cfgPath() string {
@@ -61,10 +85,10 @@ func cfgPath() string {
 	return filepath.Join(d, "verso", "config.json")
 }
 func loadConfig() Config {
-	c := Config{Theme: "inchiostro", Anim: 2, Zoom: 1, AdvView: VList, Sort: "nome", Info: true}
+	c := Config{Theme: "ink", Anim: 2, Zoom: 1, AdvView: VList, Sort: "name", Info: true}
 	b, err := os.ReadFile(cfgPath())
 	if err == nil && json.Unmarshal(b, &c) != nil {
-		os.Rename(cfgPath(), cfgPath()+".rotto")
+		os.Rename(cfgPath(), cfgPath()+".broken")
 	}
 	if c.Visits == nil {
 		c.Visits = map[string]Visit{}
@@ -72,6 +96,23 @@ func loadConfig() Config {
 	if c.Tagged == nil {
 		c.Tagged = map[string][]string{}
 	}
+	if err == nil && c.Lang == "" && len(b) > 0 && !strings.Contains(string(b), `"Lang"`) {
+		c.Lang = "it" // written by 1.1, which only spoke Italian
+	}
+	c.Theme, c.Sort = newID(c.Theme), newID(c.Sort)
+	for i, r := range c.Tabs {
+		c.Tabs[i] = newLoc(r)
+	}
+	for t, l := range c.Tagged {
+		if id := tagID(t); id != t {
+			c.Tagged[id] = append(c.Tagged[id], l...)
+			delete(c.Tagged, t)
+		}
+	}
+	if c.Dots != 0 {
+		c.Dots = max(minDots, min(maxDots, c.Dots))
+	}
+	c.Repeat, c.Vis, c.Volume = max(0, min(2, c.Repeat)), max(0, c.Vis), max(0, min(130, c.Volume))
 	c.Zoom, c.Anim = max(0, min(3, c.Zoom)), max(0, min(3, c.Anim))
 	c.BaseView, c.AdvView = max(0, min(VMap, c.BaseView)), max(0, min(VMap, c.AdvView))
 	return c
@@ -79,7 +120,7 @@ func loadConfig() Config {
 func (a *App) save() {
 	a.cfg.Tabs = nil
 	for _, t := range a.tabs {
-		if l := t.pane().loc; strings.HasPrefix(l, "/") {
+		if l := t.pane().loc; isReal(l) && t.stage == nil {
 			a.cfg.Tabs = append(a.cfg.Tabs, l)
 		}
 	}
@@ -103,10 +144,11 @@ type Trans struct {
 	origin Rect
 	old    []placed
 	from   map[string]Rect
-	path   string // cartella protagonista
+	path   string // the folder being opened or left
 	oldV   View
 	empty  bool
-	here   map[string]bool // elementi ancora presenti, calcolato una volta
+	here   map[string]bool // items still there, computed once
+	look   string          // icon chosen by hand for that folder
 }
 
 type Pane struct {
@@ -145,6 +187,8 @@ type Tab struct {
 	panes  [2]*Pane
 	split  bool
 	active int
+	stage  Stage // a tool instead of the files
+	back   *Tab  // where to return when the tool closes
 }
 
 func (t *Tab) pane() *Pane { return t.panes[t.active] }
@@ -156,6 +200,7 @@ type Hot struct {
 	right func(Event)
 	wheel func(int)
 	drop  string
+	slide func(k float64, done bool) string
 }
 type Toast struct {
 	text, act string
@@ -173,7 +218,7 @@ type Drag struct {
 	since time.Time
 	ctrl  bool
 	arc   bool
-	ext   bool // arriva da un'altra applicazione
+	ext   bool // comes from another application
 }
 type Press struct {
 	p       *Pane
@@ -185,9 +230,8 @@ type Press struct {
 }
 
 type App struct {
-	term      *Term
+	win       *Window
 	buf       *Buf
-	paint     Painter
 	th        *Theme
 	cfg       Config
 	w, h      int
@@ -206,7 +250,7 @@ type App struct {
 	press     *Press
 	modals    []Modal
 	cmd       *CmdLine
-	input     *Field // ricerca o percorso in modifica
+	input     *Field // search or path being edited
 	toasts    []*Toast
 	tasks     []*Task
 	undo      []*Record
@@ -215,12 +259,12 @@ type App struct {
 	cut       bool
 	pv        map[string]*Preview
 	pvSem     chan bool
-	pix       map[string]*Pix
+	pix       map[string]*Pic
 	sizes     map[string]int64
 	sizing    map[string]bool
 	flash     map[string]time.Time
 	side      []Side
-	sideFocus int // -1 = no
+	sideFocus int // -1 = none
 	typed     string
 	typedAt   time.Time
 	clickAt   time.Time
@@ -231,7 +275,7 @@ type App struct {
 	infoE     *Entry
 	infoOld   *Entry
 	infoAt    time.Time
-	pending   string // primo tasto di una sequenza (g…)
+	pending   string // first key of a sequence (g…)
 	chooser   string
 	cdFile    string
 	tabAt     time.Time
@@ -239,6 +283,17 @@ type App struct {
 	compared  map[string]Color
 	disk      map[string][2]uint64
 	diskAt    time.Time
+
+	music    *Music
+	fullOn   bool
+	slow     bool // something moves, but thirty frames a second are enough
+	grab     *Hot // the slider being dragged
+	grabText string
+	grabAt   time.Time
+	stPress  bool // the button was pressed inside the tool
+	videoOn  bool
+	videoAt  [2]Rect
+	big      []bigPic
 }
 
 func (a *App) post(fn func()) { a.posts <- fn }
@@ -251,7 +306,7 @@ func (a *App) other() *Pane {
 	return t.panes[1-t.active]
 }
 
-// ms trasforma una durata nominale secondo la velocità scelta.
+// ms turns a nominal duration into the chosen speed.
 func (a *App) ms(n float64) float64 {
 	return n / 1000 * []float64{0, .55, 1, 1.9}[a.cfg.Anim]
 }
@@ -266,7 +321,7 @@ func (a *App) prog(start time.Time, dur float64) float64 {
 	return clamp01(t)
 }
 
-// spring avvicina dolcemente un valore al suo obiettivo.
+// spring eases a value towards its target.
 func (a *App) spring(k string, to, rate float64) float64 {
 	v, ok := a.springs[k]
 	if a.cfg.Anim == 0 {
@@ -308,17 +363,43 @@ func (a *App) addTab(loc string) {
 	a.goTo(t.panes[0], loc, "jump")
 }
 func (a *App) closeTab(i int) {
+	if s := a.tabs[i].stage; s != nil {
+		if s.close(a) {
+			a.closeStage(s)
+		} else {
+			a.setTab(i)
+		}
+		return
+	}
 	if len(a.tabs) == 1 {
 		a.tryQuit()
 		return
 	}
+	a.dropTab(i)
+}
+
+// dropTab removes a tab without asking anything.
+func (a *App) dropTab(i int) {
+	if len(a.tabs) == 1 { // the tool was the last tab: the files take its place
+		p := a.tabs[0].pane()
+		a.goTo(p, p.loc, "jump")
+		return
+	}
+	back := a.tabs[i].back
+	cur := a.tabs[a.tab]
 	for _, p := range a.tabs[i].panes {
 		if p != nil && p.cancel != nil {
 			p.cancel()
 		}
 	}
 	a.tabs = append(a.tabs[:i], a.tabs[i+1:]...)
-	if a.tab >= i && a.tab > 0 {
+	a.tab = max(0, min(a.tab, len(a.tabs)-1))
+	for j, t := range a.tabs { // stay where we are, or go back where the tool was opened
+		if t == cur || cur.stage == nil && t == back {
+			a.tab = j
+		}
+	}
+	if a.tab == i && i > 0 && back == nil {
 		a.tab--
 	}
 	a.tabAt, a.tabDir = a.now, -1
@@ -327,6 +408,10 @@ func (a *App) setTab(i int) {
 	if i < 0 || i >= len(a.tabs) || i == a.tab {
 		return
 	}
+	if v, ok := a.stage().(*Video); ok && !v.pause { // nobody is watching any more
+		v.m.set("pause", true)
+	}
+	a.full(false)
 	a.tabDir = 1
 	if i < a.tab {
 		a.tabDir = -1
@@ -350,11 +435,12 @@ func (a *App) toggleSplit() {
 	}
 }
 
-// ---- elenchi e luoghi
+// ---- lists and places
 
 const (
-	lTrash  = "cestino:"
-	lRecent = "recenti:"
+	lTrash   = "trash:"
+	lRecent  = "recent:"
+	lAddBook = "addbookmark:" // the entry of the sidebar that adds one
 )
 
 func isReal(loc string) bool { return strings.HasPrefix(loc, "/") }
@@ -362,16 +448,16 @@ func isReal(loc string) bool { return strings.HasPrefix(loc, "/") }
 func (a *App) locName(loc string) string {
 	switch {
 	case loc == lTrash:
-		return "Cestino"
+		return T("Trash")
 	case loc == lRecent:
-		return "Recenti"
+		return T("Recent")
 	case strings.HasPrefix(loc, "tag:"):
-		return "Etichetta " + loc[4:]
-	case strings.HasPrefix(loc, "cerca:"):
-		_, q, _ := strings.Cut(loc[6:], "\x00")
-		return "Cerca: " + q
-	case strings.HasPrefix(loc, "doppi:"):
-		return "Doppioni in " + filepath.Base(loc[6:])
+		return T("Tag ") + T(loc[4:])
+	case strings.HasPrefix(loc, "search:"):
+		_, q, _ := strings.Cut(loc[7:], "\x00")
+		return T("Search: ") + q
+	case strings.HasPrefix(loc, "dupes:"):
+		return T("Duplicates in ") + filepath.Base(loc[6:])
 	case strings.HasPrefix(loc, "arc:"):
 		f, in := arcSplit(loc)
 		if in != "" {
@@ -379,9 +465,9 @@ func (a *App) locName(loc string) string {
 		}
 		return filepath.Base(f)
 	case loc == home:
-		return "Home"
+		return T("Home")
 	case loc == "/":
-		return "Sistema"
+		return T("System")
 	}
 	return filepath.Base(loc)
 }
@@ -417,11 +503,11 @@ func parentLoc(loc string) string {
 		}
 		return "arc:" + f + "!" + d
 	}
-	if strings.HasPrefix(loc, "cerca:") {
-		r, _, _ := strings.Cut(loc[6:], "\x00")
+	if strings.HasPrefix(loc, "search:") {
+		r, _, _ := strings.Cut(loc[7:], "\x00")
 		return r
 	}
-	if strings.HasPrefix(loc, "doppi:") {
+	if strings.HasPrefix(loc, "dupes:") {
 		return loc[6:]
 	}
 	if !isReal(loc) {
@@ -437,7 +523,7 @@ type loaded struct {
 	stamp  time.Time
 }
 
-// goTo naviga; how: enter, leave, jump, morph (ricarica), hist (non tocca la cronologia)
+// goTo navigates; how: enter, leave, jump, morph (reload), hist (leaves history alone)
 func (a *App) goTo(p *Pane, loc, how string) {
 	if isReal(loc) {
 		loc = filepath.Clean(loc)
@@ -449,9 +535,9 @@ func (a *App) goTo(p *Pane, loc, how string) {
 	if t, ok := strings.CutPrefix(loc, "tag:"); ok {
 		tagged = append(tagged, a.cfg.Tagged[t]...)
 	}
-	live := strings.HasPrefix(loc, "cerca:") || strings.HasPrefix(loc, "doppi:")
+	live := strings.HasPrefix(loc, "search:") || strings.HasPrefix(loc, "dupes:")
 	if live && how == "morph" {
-		// i risultati non si ricalcolano: si tolgono solo i file spariti
+		// results are not recomputed: only vanished files are dropped
 		var keep []*Entry
 		for _, e := range p.all {
 			if exists(e.path) {
@@ -491,7 +577,7 @@ func (a *App) goTo(p *Pane, loc, how string) {
 		p.loading = false
 		if r.err != nil {
 			cancel()
-			if how == "morph" && errors.Is(r.err, os.ErrNotExist) { // la cartella è stata eliminata altrove
+			if how == "morph" && errors.Is(r.err, os.ErrNotExist) { // the folder was deleted elsewhere
 				up := parentLoc(loc)
 				for isReal(up) && up != "/" && !exists(up) {
 					up = filepath.Dir(up)
@@ -499,7 +585,7 @@ func (a *App) goTo(p *Pane, loc, how string) {
 				a.goTo(p, up, "leave")
 				return
 			}
-			a.warn("Non posso aprire " + a.locName(loc) + ": " + why(r.err))
+			a.warn(T("Cannot open ") + a.locName(loc) + ": " + why(r.err))
 			if p.loc == "" {
 				if loc != "/" {
 					a.goTo(p, "/", "jump")
@@ -612,7 +698,7 @@ func (a *App) arrive(p *Pane, loc, how string, r loaded, ctx context.Context) {
 		tr.kind, tr.path, tr.origin = "enter", loc, Rect{p.area.x + p.area.w/2 - 5, p.area.y + p.area.h/2 - 3, 10, 6}
 		for _, o := range old {
 			if o.e.path == loc || "arc:"+o.e.path+"!" == loc {
-				tr.origin, tr.path = o.r, o.e.path
+				tr.origin, tr.path, tr.look = o.r, o.e.path, a.lookOf(o.e).String()
 			}
 		}
 		tr.empty = len(p.items) == 0
@@ -630,7 +716,7 @@ func (a *App) arrive(p *Pane, loc, how string, r loaded, ctx context.Context) {
 		p.tr = tr
 	}
 	a.background(p, ctx)
-	if q, ok := strings.CutPrefix(loc, "cerca:"); ok {
+	if q, ok := strings.CutPrefix(loc, "search:"); ok {
 		root, qs, _ := strings.Cut(q, "\x00")
 		p.scanning, p.scanned = true, 0
 		hid := a.cfg.Hidden
@@ -650,7 +736,7 @@ func (a *App) arrive(p *Pane, loc, how string, r loaded, ctx context.Context) {
 			})
 		}()
 	}
-	if root, ok := strings.CutPrefix(loc, "doppi:"); ok {
+	if root, ok := strings.CutPrefix(loc, "dupes:"); ok {
 		p.scanning = true
 		hid := a.cfg.Hidden
 		go func() {
@@ -666,7 +752,7 @@ func (a *App) arrive(p *Pane, loc, how string, r loaded, ctx context.Context) {
 						}
 					}
 					if len(l) > 0 {
-						a.say(fmt.Sprintf("I doppioni occupano %s di troppo", human(waste)), "", nil)
+						a.say(fmt.Sprintf(T("Duplicates waste %s"), human(waste)), "", nil)
 					}
 				}
 			})
@@ -674,7 +760,7 @@ func (a *App) arrive(p *Pane, loc, how string, r loaded, ctx context.Context) {
 	}
 }
 
-// background riempie con calma: numero di elementi, stato git, dimensioni.
+// background fills in slowly: item counts, git state, sizes.
 func (a *App) background(p *Pane, ctx context.Context) {
 	loc, l := p.loc, p.all
 	if !isReal(loc) {
@@ -727,7 +813,7 @@ func (a *App) background(p *Pane, ctx context.Context) {
 	}
 }
 
-// measure calcola le dimensioni reali delle cartelle in vista.
+// measure computes the real size of the visible folders.
 func (a *App) measure(p *Pane) {
 	for _, e := range p.items {
 		if !e.isDir || e.isLink || e.arc || a.sizing[e.path] {
@@ -745,7 +831,7 @@ func (a *App) measure(p *Pane) {
 			a.post(func() {
 				delete(a.sizing, path)
 				a.sizes[path] = s
-				if p.view == VMap || a.cfg.Sort == "dimensione" {
+				if p.view == VMap || a.cfg.Sort == "size" {
 					a.refilter(p)
 				}
 			})
@@ -799,10 +885,10 @@ func paths(l []*Entry) (out []string) {
 	return
 }
 
-// rebuild applica filtro, ordine e cartelle espanse.
+// rebuild applies filter, sorting and expanded folders.
 func (p *Pane) rebuild(a *App) {
 	q := parseQuery(p.query)
-	keepOrder := strings.HasPrefix(p.loc, "doppi:") || p.loc == lRecent
+	keepOrder := strings.HasPrefix(p.loc, "dupes:") || p.loc == lRecent
 	var add func(l []*Entry, depth int)
 	p.items, p.mapOK = nil, false
 	add = func(l []*Entry, depth int) {
@@ -819,7 +905,7 @@ func (p *Pane) rebuild(a *App) {
 			}
 			k = append(k, e)
 		}
-		if !keepOrder || a.cfg.Sort != "nome" {
+		if !keepOrder || a.cfg.Sort != "name" {
 			sortEntries(k, a.cfg.Sort, a.cfg.Desc, a.sizes)
 		}
 		for _, e := range k {
@@ -848,7 +934,7 @@ func (a *App) refilter(p *Pane) {
 			p.cur = i
 		}
 	}
-	for k := range p.sel { // mai agire su file che non si vedono
+	for k := range p.sel { // never act on files that cannot be seen
 		if !vis[k] {
 			delete(p.sel, k)
 		}
@@ -859,7 +945,7 @@ func (a *App) refilter(p *Pane) {
 	p.follow = true
 }
 
-// morph: ogni elemento scivola dalla vecchia posizione alla nuova.
+// morph: every item slides from its old position to the new one.
 func (a *App) morph(p *Pane) {
 	if p == nil || a.cfg.Anim == 0 {
 		return
@@ -904,9 +990,9 @@ func (a *App) setSort(by string) {
 	if a.cfg.Sort == by {
 		a.cfg.Desc = !a.cfg.Desc
 	} else {
-		a.cfg.Sort, a.cfg.Desc = by, by == "dimensione" || by == "data"
+		a.cfg.Sort, a.cfg.Desc = by, by == "size" || by == "date"
 	}
-	if by == "dimensione" && a.cfg.Advanced && isReal(a.pane().loc) {
+	if by == "size" && a.cfg.Advanced && isReal(a.pane().loc) {
 		a.measure(a.pane())
 	}
 	a.eachPane(a.refilter)
@@ -949,14 +1035,14 @@ func (a *App) setMode(adv bool) {
 			a.cfg.Hidden = false
 			a.eachPane(a.refilter)
 		}
-		a.say("Modalità base: clic, doppio clic, pulsanti. Tab gira il file.", "", nil)
+		a.say(T("Basic mode: click, double click, buttons. Tab flips a file."), "", nil)
 	} else {
-		a.say("Modalità avanzata: tasti rapidi attivi, premi ? per vederli", "", nil)
+		a.say(T("Advanced mode: keyboard shortcuts are on, press ? to see them"), "", nil)
 	}
 	a.save()
 }
 
-// ---- navigazione
+// ---- navigation
 
 func (a *App) up(p *Pane) {
 	if p.query != "" {
@@ -986,7 +1072,7 @@ func (a *App) back(p *Pane, d int) {
 		if n < h {
 			p.hp--
 		}
-		a.warn(a.locName(loc) + " non esiste più")
+		a.warn(a.locName(loc) + T(" no longer exists"))
 		return
 	}
 	a.goTo(p, loc, how)
@@ -1022,56 +1108,6 @@ func (a *App) openEntry(p *Pane, e *Entry) {
 	}
 }
 
-func graphical() bool { return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" }
-
-func editorCmd() []string {
-	for _, v := range []string{os.Getenv("VISUAL"), os.Getenv("EDITOR")} {
-		if f := strings.Fields(v); len(f) > 0 {
-			return f
-		}
-	}
-	for _, e := range []string{"nano", "micro", "nvim", "vim", "vi"} {
-		if _, err := exec.LookPath(e); err == nil {
-			return []string{e}
-		}
-	}
-	return nil
-}
-func (a *App) edit(paths ...string) {
-	ed := editorCmd()
-	if ed == nil {
-		a.warn("Nessun editor trovato: imposta la variabile EDITOR")
-		return
-	}
-	a.foreground(append(append([]string{}, ed...), paths...), "")
-	a.reload()
-}
-
-// foreground lascia il terminale a un altro programma e poi torna.
-func (a *App) foreground(argv []string, note string) {
-	dir := home
-	if isReal(a.pane().loc) {
-		dir = a.pane().loc
-	}
-	if a.term.win != nil {
-		a.inTerminal(dir, argv, false)
-		return
-	}
-	var err error
-	a.term.suspend(func() {
-		if note != "" {
-			fmt.Println(note)
-		}
-		c := exec.Command(argv[0], argv[1:]...)
-		c.Dir, c.Stdin, c.Stdout, c.Stderr = dir, os.Stdin, os.Stdout, os.Stderr
-		err = c.Run()
-	})
-	a.paint.prev = nil
-	var ee *exec.ExitError
-	if err != nil && !errors.As(err, &ee) {
-		a.warn("Non parte: " + err.Error())
-	}
-}
 func (a *App) detach(argv ...string) error {
 	dir := ""
 	if isReal(a.pane().loc) {
@@ -1113,39 +1149,17 @@ func (a *App) openFile(e *Entry) {
 		return
 	}
 	a.remember(e.path)
-	textual := e.kind == KText || e.kind == KCode || e.kind == KConfig
 	if e.kind == KBroken {
-		a.warn("Il collegamento punta a " + e.target + ", che non esiste")
+		a.warn(T("The link points to ") + e.target + T(", which does not exist"))
 		return
 	}
 	if e.kind == KExec && e.mode&0o111 != 0 {
-		lines, run := []string{"È un programma. Partirà in questo terminale", "e alla fine tornerai qui."}, func() { a.foreground([]string{e.path}, ""); a.reload() }
-		if a.term.win != nil {
-			lines, run = []string{"È un programma. Partirà in una finestra", "di terminale."}, func() { a.inTerminal(filepath.Dir(e.path), []string{e.path}, true) }
-		}
-		a.push(&Ask{title: "Eseguire " + e.name + "?", lines: lines,
-			btns: []Btn{{"Esegui", run, false}, {"Mostra i dettagli", func() { a.showCard(a.pane(), e, true) }, false}, {"Annulla", nil, false}}})
+		lines, run := []string{T("This is a program. It will run in the built-in terminal.")}, func() { a.runIn(filepath.Dir(e.path), []string{e.path}, true) }
+		a.push(&Ask{title: T("Run ") + e.name + "?", lines: lines,
+			btns: []Btn{{T("Run it"), run, false}, {T("Show details"), func() { a.showCard(a.pane(), e, true) }, false}, {T("Cancel"), nil, false}}})
 		return
 	}
-	if textual && (a.cfg.Advanced || !graphical()) {
-		a.edit(e.path)
-		return
-	}
-	if graphical() {
-		if c := a.craftFor(e); c != nil {
-			if err := a.detach(c.argv...); err == nil {
-				a.say("Apro "+e.name+" con "+c.name, "", nil)
-				return
-			}
-		}
-		if _, err := exec.LookPath("xdg-open"); err == nil {
-			if err := a.detach("xdg-open", e.path); err == nil {
-				a.say("Apro "+e.name, "", nil)
-				return
-			}
-		}
-	}
-	a.showCard(a.pane(), e, false)
+	a.open(e)
 }
 
 func (a *App) reload() {
@@ -1157,11 +1171,11 @@ func (a *App) reload() {
 	}
 }
 
-// ---- messaggi e operazioni
+// ---- messages and tasks
 
 func (a *App) say(s, act string, fn func()) {
 	life := 3.2
-	if act == "Annulla" { // il pulsante vale solo per l'ultima operazione
+	if act == T("Undo") { // the button only covers the last operation
 		a.staleUndo()
 	}
 	if act != "" {
@@ -1193,7 +1207,7 @@ func (a *App) run(t *Task, okMsg string, fn func() *Record, after func(*Record))
 		rec := fn()
 		a.post(func() {
 			t.finished, t.end = true, time.Now()
-			if rec != nil && !rec.empty() && t.op != "annulla" {
+			if rec != nil && !rec.empty() && t.op != "undo" {
 				t.rec = rec
 				a.undo = append(a.undo, rec)
 				if len(a.undo) > 100 {
@@ -1209,19 +1223,19 @@ func (a *App) run(t *Task, okMsg string, fn func() *Record, after func(*Record))
 			switch {
 			case t.ctx.Err() != nil:
 				if rec != nil && !rec.empty() {
-					a.say("Interrotto. Quanto già fatto resta", "Annulla", a.doUndo)
+					a.say(T("Stopped. What was already done stays"), T("Undo"), a.doUndo)
 				} else {
-					a.say("Interrotto", "", nil)
+					a.say(T("Stopped"), "", nil)
 				}
 			case len(t.errs) > 0:
 				m := t.errs[0]
 				if len(t.errs) > 1 {
-					m += fmt.Sprintf(" (e altri %d problemi)", len(t.errs)-1)
+					m += fmt.Sprintf(T(" (and %d more problems)"), len(t.errs)-1)
 				}
 				a.warn(m)
 			case okMsg != "":
-				if rec != nil && !rec.empty() && t.op != "annulla" {
-					a.say(okMsg, "Annulla", a.doUndo)
+				if rec != nil && !rec.empty() && t.op != "undo" {
+					a.say(okMsg, T("Undo"), a.doUndo)
 				} else {
 					a.say(okMsg, "", nil)
 				}
@@ -1231,7 +1245,7 @@ func (a *App) run(t *Task, okMsg string, fn func() *Record, after func(*Record))
 }
 func (a *App) staleUndo() {
 	for _, t := range a.toasts {
-		if t.act == "Annulla" {
+		if t.act == T("Undo") {
 			t.act, t.fn = "", nil
 			t.life = min(t.life, a.now.Sub(t.start).Seconds()+.3)
 		}
@@ -1240,13 +1254,13 @@ func (a *App) staleUndo() {
 func (a *App) doUndo() {
 	a.staleUndo()
 	if len(a.undo) == 0 {
-		a.say("Niente da annullare", "", nil)
+		a.say(T("Nothing to undo"), "", nil)
 		return
 	}
 	r := a.undo[len(a.undo)-1]
 	a.undo = a.undo[:len(a.undo)-1]
-	t := newTask("annulla", "Annullo: "+r.label)
-	a.run(t, "Annullato: "+r.label, func() *Record { return t.invert(r) }, func(n *Record) {
+	t := newTask("undo", T("Undoing: ")+r.label)
+	a.run(t, T("Undone: ")+r.label, func() *Record { return t.invert(r) }, func(n *Record) {
 		if n != nil && !n.empty() {
 			a.redo = append(a.redo, n)
 		}
@@ -1254,13 +1268,13 @@ func (a *App) doUndo() {
 }
 func (a *App) doRedo() {
 	if len(a.redo) == 0 {
-		a.say("Niente da ripetere", "", nil)
+		a.say(T("Nothing to redo"), "", nil)
 		return
 	}
 	r := a.redo[len(a.redo)-1]
 	a.redo = a.redo[:len(a.redo)-1]
-	t := newTask("annulla", "Ripeto: "+r.label)
-	a.run(t, "Ripetuto: "+r.label, func() *Record { return t.invert(r) }, func(n *Record) {
+	t := newTask("undo", T("Redoing: ")+r.label)
+	a.run(t, T("Redone: ")+r.label, func() *Record { return t.invert(r) }, func(n *Record) {
 		if n != nil && !n.empty() {
 			a.undo = append(a.undo, n)
 		}
@@ -1271,7 +1285,7 @@ func nameOf(l []string) string {
 	if len(l) == 1 {
 		return filepath.Base(l[0])
 	}
-	return plural(len(l), "elemento", "elementi")
+	return plural(len(l), T("item"), T("items"))
 }
 
 func (a *App) transfer(srcs []string, dir string, move bool) {
@@ -1287,7 +1301,7 @@ func (a *App) transfer(srcs []string, dir string, move bool) {
 		}
 	}
 	if !isReal(dir) {
-		a.warn("Qui dentro non si può scrivere")
+		a.warn(T("You cannot write in here"))
 		return
 	}
 	if len(arcs) > 0 {
@@ -1301,19 +1315,19 @@ func (a *App) transfer(srcs []string, dir string, move bool) {
 				strip = d
 			}
 		}
-		t := newTask("estrai", "Estraggo da "+filepath.Base(file))
-		a.run(t, "Estratto in "+a.locName(dir), func() *Record { return t.extractSome(file, dir, only, strip) }, a.flashRec)
+		t := newTask("extract", T("Extracting from ")+filepath.Base(file))
+		a.run(t, T("Extracted to ")+a.locName(dir), func() *Record { return t.extractSome(file, dir, only, strip) }, a.flashRec)
 	}
 	if len(real) == 0 {
 		return
 	}
-	verb, done, op := "Copio ", "Copiato: ", "copia"
+	verb, done, op := T("Copying "), T("Copied: "), "copy"
 	if move {
-		verb, done, op = "Sposto ", "Spostato: ", "sposta"
+		verb, done, op = T("Moving "), T("Moved: "), "move"
 	}
 	start := func(pol Policy) {
-		t := newTask(op, verb+nameOf(real)+" in "+a.locName(dir))
-		a.run(t, done+nameOf(real)+" in "+a.locName(dir), func() *Record { return t.transfer(real, dir, move, pol) }, a.flashRec)
+		t := newTask(op, verb+nameOf(real)+T(" to ")+a.locName(dir))
+		a.run(t, done+nameOf(real)+T(" to ")+a.locName(dir), func() *Record { return t.transfer(real, dir, move, pol) }, a.flashRec)
 	}
 	c := conflicts(real, dir)
 	if len(c) == 0 {
@@ -1324,20 +1338,20 @@ func (a *App) transfer(srcs []string, dir string, move bool) {
 	for _, s := range c {
 		dirs = dirs || isRealDir(s) && isRealDir(filepath.Join(dir, filepath.Base(s)))
 	}
-	lines := []string{"In " + a.locName(dir) + " c'è già:"}
+	lines := []string{T("In ") + a.locName(dir) + T(" already has:")}
 	for i, s := range c {
 		if i == 5 {
-			lines = append(lines, fmt.Sprintf("e altri %d", len(c)-5))
+			lines = append(lines, fmt.Sprintf(T("and %d more"), len(c)-5))
 			break
 		}
 		lines = append(lines, "  "+filepath.Base(s))
 	}
-	lines = append(lines, "", "Ciò che viene sostituito finisce nel cestino.")
-	b := []Btn{{"Tieni entrambi", func() { start(KeepBoth) }, false}, {"Sostituisci", func() { start(Replace) }, true}, {"Salta", func() { start(Skip) }, false}}
+	lines = append(lines, "", T("Whatever is replaced goes to the trash."))
+	b := []Btn{{T("Keep both"), func() { start(KeepBoth) }, false}, {T("Replace"), func() { start(Replace) }, true}, {T("Skip"), func() { start(Skip) }, false}}
 	if dirs {
-		b = append(b[:1], append([]Btn{{"Unisci", func() { start(Merge) }, false}}, b[1:]...)...)
+		b = append(b[:1], append([]Btn{{T("Merge"), func() { start(Merge) }, false}}, b[1:]...)...)
 	}
-	a.push(&Ask{title: plural(len(c), "nome già presente", "nomi già presenti"), lines: lines, btns: append(b, Btn{"Annulla", nil, false})})
+	a.push(&Ask{title: plural(len(c), T("name already there"), T("names already there")), lines: lines, btns: append(b, Btn{T("Cancel"), nil, false})})
 }
 func (a *App) flashRec(r *Record) {
 	if r == nil {
@@ -1365,18 +1379,18 @@ func (a *App) doCopy(cut bool) {
 		return
 	}
 	if cut && l[0].arc {
-		a.warn("Dagli archivi si può solo copiare")
+		a.warn(T("Archives can only be copied from"))
 		return
 	}
 	if l[0].trash != nil {
-		a.warn("Prima ripristina i file dal cestino")
+		a.warn(T("Restore the files from the trash first"))
 		return
 	}
 	a.clip, a.cut = paths(l), cut
 	if cut {
-		a.say("Tagliato: "+nameOf(a.clip)+". Vai dove vuoi e incolla", "", nil)
+		a.say(T("Cut: ")+nameOf(a.clip)+T(". Go where you want them and paste"), "", nil)
 	} else {
-		a.say("Copiato: "+nameOf(a.clip), "", nil)
+		a.say(T("Copied: ")+nameOf(a.clip), "", nil)
 	}
 	for _, p := range a.clip {
 		a.flash[p] = a.now
@@ -1384,7 +1398,7 @@ func (a *App) doCopy(cut bool) {
 }
 func (a *App) doPaste() {
 	if len(a.clip) == 0 {
-		a.say("Appunti vuoti: prima copia qualcosa", "", nil)
+		a.say(T("The clipboard is empty: copy something first"), "", nil)
 		return
 	}
 	a.transfer(a.clip, a.pane().loc, a.cut)
@@ -1402,13 +1416,13 @@ func (a *App) doTrash(l []string) {
 		return
 	}
 	if strings.HasPrefix(l[0], "arc:") {
-		a.warn("Gli archivi si possono solo leggere")
+		a.warn(T("Archives are read-only"))
 		return
 	}
-	t := newTask("cestina", "Cestino "+nameOf(l))
+	t := newTask("trash", T("Trash ")+nameOf(l))
 	t.nTotal.Store(int64(len(l)))
-	a.run(t, "Nel cestino: "+nameOf(l), func() *Record {
-		rec := &Record{label: "cestina " + nameOf(l)}
+	a.run(t, T("Moved to trash: ")+nameOf(l), func() *Record {
+		rec := &Record{label: "trash " + nameOf(l)}
 		for _, s := range l {
 			t.at(filepath.Base(s))
 			tr, err := trashPut(s)
@@ -1425,11 +1439,11 @@ func (a *App) doDelete(l []*Entry) {
 	if len(l) == 0 || l[0].arc {
 		return
 	}
-	a.push(&Ask{title: "Eliminare per sempre " + nameOf(paths(l)) + "?", lines: []string{"Non passa dal cestino e non si può annullare."},
-		btns: []Btn{{"Annulla", nil, false}, {"Elimina per sempre", func() {
-			t := newTask("elimina", "Elimino "+nameOf(paths(l)))
+	a.push(&Ask{title: T("Delete forever ") + nameOf(paths(l)) + "?", lines: []string{T("This skips the trash and cannot be undone.")},
+		btns: []Btn{{T("Cancel"), nil, false}, {T("Delete forever"), func() {
+			t := newTask("delete", T("Deleting ")+nameOf(paths(l)))
 			t.nTotal.Store(int64(len(l)))
-			a.run(t, "Eliminato: "+nameOf(paths(l)), func() *Record {
+			a.run(t, T("Deleted: ")+nameOf(paths(l)), func() *Record {
 				for _, e := range l {
 					if t.ctx.Err() != nil {
 						break
@@ -1446,8 +1460,8 @@ func (a *App) doDelete(l []*Entry) {
 		}, true}}})
 }
 func (a *App) doRestore(l []*Entry) {
-	t := newTask("annulla", "Ripristino")
-	a.run(t, "Ripristinato: "+plural(len(l), "elemento", "elementi"), func() *Record {
+	t := newTask("undo", T("Restoring"))
+	a.run(t, T("Restored: ")+plural(len(l), T("item"), T("items")), func() *Record {
 		for _, e := range l {
 			if e.trash != nil {
 				_, err := trashRestore(*e.trash, t)
@@ -1460,7 +1474,7 @@ func (a *App) doRestore(l []*Entry) {
 func (a *App) emptyTrash() {
 	l := trashList()
 	if len(l) == 0 {
-		a.say("Il cestino è già vuoto", "", nil)
+		a.say(T("The trash is already empty"), "", nil)
 		return
 	}
 	a.doDelete(l)
@@ -1469,32 +1483,32 @@ func (a *App) emptyTrash() {
 func badName(n string) string {
 	switch {
 	case strings.TrimSpace(n) == "":
-		return "Scrivi un nome"
+		return T("Type a name")
 	case strings.ContainsAny(n, "/\x00"):
-		return "Il nome non può contenere /"
+		return T("A name cannot contain /")
 	case n == "." || n == "..":
-		return "Questo nome è riservato"
+		return T("This name is reserved")
 	case len(n) > 255:
-		return "Nome troppo lungo"
+		return T("Name too long")
 	}
 	return ""
 }
 func (a *App) create(name string, dir bool) {
 	p := a.pane()
 	if !isReal(p.loc) {
-		a.warn("Qui dentro non si può creare nulla")
+		a.warn(T("Nothing can be created in here"))
 		return
 	}
 	full := filepath.Join(p.loc, name)
 	if badName(filepath.Base(name)) != "" || !inside(full, p.loc) || full == p.loc {
-		a.warn("Nome non valido")
+		a.warn(T("Invalid name"))
 		return
 	}
 	if exists(full) {
-		a.warn(name + " esiste già")
+		a.warn(name + T(" already exists"))
 		return
 	}
-	top := full // la prima cartella nuova: annullare toglie tutto
+	top := full // the first new folder: undo removes everything
 	for filepath.Dir(top) != p.loc && !exists(filepath.Dir(top)) {
 		top = filepath.Dir(top)
 	}
@@ -1508,17 +1522,17 @@ func (a *App) create(name string, dir bool) {
 		}
 	}
 	if err != nil {
-		a.warn("Non creato: " + why(err))
+		a.warn(T("Not created: ") + why(err))
 		return
 	}
-	a.pushRec(&Record{label: "crea " + name, created: []string{top}})
+	a.pushRec(&Record{label: T("create ") + name, created: []string{top}})
 	p.want = top
 	a.reload()
-	a.say("Creato: "+name, "Annulla", a.doUndo)
+	a.say(T("Created: ")+name, T("Undo"), a.doUndo)
 }
 func (a *App) pushRec(r *Record) { a.undo, a.redo = append(a.undo, r), nil }
 
-// rename rinomina più file insieme passando da nomi provvisori, così a→b e b→a funziona.
+// rename renames several files at once through temporary names, so a→b and b→a works.
 func (a *App) rename(ps []pair) {
 	var l []pair
 	src := map[string]bool{}
@@ -1535,7 +1549,7 @@ func (a *App) rename(ps []pair) {
 			return
 		}
 		if dst[p.to] || exists(p.to) && !src[p.to] {
-			a.warn(filepath.Base(p.to) + " esiste già")
+			a.warn(filepath.Base(p.to) + T(" already exists"))
 			return
 		}
 		dst[p.to] = true
@@ -1543,9 +1557,9 @@ func (a *App) rename(ps []pair) {
 	if len(l) == 0 {
 		return
 	}
-	rec := &Record{label: "rinomina " + nameOf([]string{l[0].to})}
+	rec := &Record{label: T("rename ") + nameOf([]string{l[0].to})}
 	if len(l) > 1 {
-		rec.label = "rinomina " + plural(len(l), "elemento", "elementi")
+		rec.label = T("rename ") + plural(len(l), T("item"), T("items"))
 	}
 	tmps := make([]string, len(l))
 	for i, p := range l {
@@ -1558,7 +1572,7 @@ func (a *App) rename(ps []pair) {
 			for j := 0; j < i; j++ {
 				os.Rename(tmps[j], l[j].from)
 			}
-			a.warn("Non rinominato: " + why(err))
+			a.warn(T("Not renamed: ") + why(err))
 			return
 		}
 	}
@@ -1587,9 +1601,9 @@ func (a *App) rename(ps []pair) {
 	a.flashRec(rec)
 	a.reload()
 	if len(rec.moved) == 1 {
-		a.say("Rinominato in "+filepath.Base(rec.moved[0].to), "Annulla", a.doUndo)
+		a.say(T("Renamed to ")+filepath.Base(rec.moved[0].to), T("Undo"), a.doUndo)
 	} else {
-		a.say(fmt.Sprintf("Rinominati %d elementi", len(rec.moved)), "Annulla", a.doUndo)
+		a.say(fmt.Sprintf(T("Renamed %d items"), len(rec.moved)), T("Undo"), a.doUndo)
 	}
 }
 
@@ -1602,10 +1616,10 @@ func (a *App) chmod(e *Entry, m os.FileMode) {
 		err = os.Chmod(e.path, m)
 	}
 	if err != nil {
-		a.warn("Permessi non cambiati: " + why(err))
+		a.warn(T("Permissions not changed: ") + why(err))
 		return
 	}
-	a.pushRec(&Record{label: "permessi di " + e.name, modes: []modeRec{{e.path, fi.Mode()}}})
+	a.pushRec(&Record{label: T("permissions of ") + e.name, modes: []modeRec{{e.path, fi.Mode()}}})
 	e.mode = e.mode&^(os.ModePerm|os.ModeSetuid|os.ModeSetgid|os.ModeSticky) | m
 	e.kind = kindOf(e)
 }
@@ -1630,8 +1644,12 @@ func (a *App) toggleTag(l []*Entry, tag string) {
 		if add {
 			n = append(n, tag)
 		}
-		if err := setX(e.path, xTags, strings.Join(n, ",")); err != nil {
-			a.warn("Etichetta non salvata: " + why(err))
+		var names []string
+		for _, t := range n {
+			names = append(names, T(t))
+		}
+		if err := setX(e.path, xTags, strings.Join(names, ",")); err != nil {
+			a.warn(T("Tag not saved: ") + why(err))
 			return
 		}
 		e.tags = n
@@ -1660,13 +1678,13 @@ func (a *App) toggleBookmark(path string) {
 	for i, b := range a.cfg.Bookmarks {
 		if b == path {
 			a.cfg.Bookmarks = append(a.cfg.Bookmarks[:i], a.cfg.Bookmarks[i+1:]...)
-			a.say("Tolto dai preferiti", "", nil)
+			a.say(T("Bookmark removed"), "", nil)
 			a.refreshSide()
 			return
 		}
 	}
 	a.cfg.Bookmarks = append(a.cfg.Bookmarks, path)
-	a.say("Aggiunto ai preferiti: "+filepath.Base(path), "", nil)
+	a.say(T("Bookmarked: ")+filepath.Base(path), "", nil)
 	a.refreshSide()
 }
 
@@ -1691,7 +1709,7 @@ func (a *App) toggleExpand(p *Pane, e *Entry) {
 	} else {
 		l, err := listLoc(e.path)
 		if err != nil {
-			a.warn("Non posso aprirla: " + why(err))
+			a.warn(T("Cannot open it: ") + why(err))
 			return
 		}
 		p.open[e.path] = l
@@ -1708,7 +1726,7 @@ func (a *App) toggleExpand(p *Pane, e *Entry) {
 	}
 }
 
-// ---- anteprime condivise
+// ---- shared previews
 
 func (a *App) preview(e *Entry) *Preview {
 	pv := a.pv[e.path]
@@ -1746,35 +1764,48 @@ func (a *App) preview(e *Entry) *Preview {
 	return n
 }
 
-func (a *App) cachePix(k string, fn func() *Pix) *Pix {
+func (a *App) cachePix(k string, fn func() *Pic) *Pic {
 	if p, ok := a.pix[k]; ok {
 		return p
 	}
-	if len(a.pix) > 3000 {
-		a.pix = map[string]*Pix{}
+	if len(a.pix) > 1500 {
+		a.pix = map[string]*Pic{}
 	}
 	p := fn()
 	a.pix[k] = p
 	return p
 }
-func (a *App) imgPix(path string, im *image.RGBA, w, h int, cover bool) *Pix {
-	return a.cachePix(fmt.Sprintf("i:%s:%d:%d:%v", path, w, h, cover), func() *Pix { return imagePix(im, w, h, cover) })
+func (a *App) imgPix(path string, im *image.RGBA, w, h int) *Pic {
+	cw, ch := a.cell()
+	return a.cachePix(fmt.Sprintf("i:%s:%d:%d:%p", path, w, h, im), func() *Pic { return photoPic(im, w*cw, h*ch) })
 }
 
-// ---- barra laterale
+// ---- sidebar
 
 type Side struct {
-	label, glyph, loc string
-	head              bool
-	col               Color
-	used              float64
-	bar               bool
-	dev               string
-	rem               bool
-	bm                bool
+	label, sym, loc string
+	head            bool
+	col             Color
+	used            float64
+	bar             bool
+	dev             string
+	rem             bool
+	bm              bool
+	look            string
 }
 
-func xdgDirs() (out [][3]string) {
+type xdgDir struct{ label, sym, path string }
+
+var xdgSeen atomic.Pointer[[]xdgDir]
+
+// xdgDirs: the user's standard folders, as read last.
+func xdgDirs() []xdgDir {
+	if l := xdgSeen.Load(); l != nil {
+		return *l
+	}
+	return readXDG()
+}
+func readXDG() (out []xdgDir) {
 	conf := map[string]string{}
 	d := os.Getenv("XDG_CONFIG_HOME")
 	if d == "" {
@@ -1787,48 +1818,51 @@ func xdgDirs() (out [][3]string) {
 			conf[strings.TrimSuffix(strings.TrimPrefix(k, "XDG_"), "_DIR")] = strings.Replace(strings.Trim(v, `"`), "$HOME", home, 1)
 		}
 	}
-	for _, x := range [][4]string{{"DESKTOP", "Scrivania", "Desktop", "▭ "}, {"DOCUMENTS", "Documenti", "Documents", "▐▙"}, {"DOWNLOAD", "Scaricati", "Downloads", "↓ "},
-		{"PICTURES", "Immagini", "Pictures", "◢◣"}, {"MUSIC", "Musica", "Music", "♪ "}, {"VIDEOS", "Video", "Videos", "▐▶"}} {
-		for _, c := range []string{conf[x[0]], filepath.Join(home, x[1]), filepath.Join(home, x[2])} {
+	for _, x := range [][3]string{{"DESKTOP", "Desktop", "desktop"}, {"DOCUMENTS", "Documents", "document"}, {"DOWNLOAD", "Downloads", "download"},
+		{"PICTURES", "Pictures", "picture"}, {"MUSIC", "Music", "music"}, {"VIDEOS", "Videos", "video"}} {
+		for _, c := range []string{conf[x[0]], filepath.Join(home, x[1]), filepath.Join(home, italian[x[1]])} {
 			if fi, err := os.Stat(c); c != "" && filepath.Clean(c) != home && err == nil && fi.IsDir() {
-				out = append(out, [3]string{x[1], x[3], filepath.Clean(c)})
+				out = append(out, xdgDir{x[1], x[2], filepath.Clean(c)})
 				break
 			}
 		}
 	}
+	xdgSeen.Store(&out)
 	return
 }
 
 func (a *App) refreshSide() {
 	bms := append([]string(nil), a.cfg.Bookmarks...)
 	go func() {
-		s := []Side{{label: "Luoghi", head: true}, {label: "Home", glyph: "⌂ ", loc: home}}
-		for _, d := range xdgDirs() {
-			s = append(s, Side{label: d[0], glyph: d[1], loc: d[2]})
+		s := []Side{{label: T("Places"), head: true}, {label: T("Home"), sym: "home", loc: home, look: getxattr(home, xIcon)}}
+		for _, d := range readXDG() {
+			s = append(s, Side{label: T(d.label), sym: d.sym, loc: d.path, look: getxattr(d.path, xIcon)})
 		}
-		s = append(s, Side{label: "Recenti", glyph: "◷ ", loc: lRecent})
-		s = append(s, Side{label: "Cestino", glyph: "▟▙", loc: lTrash})
-		if len(bms) > 0 {
-			s = append(s, Side{label: "Preferiti", head: true})
+		s = append(s, Side{label: T("Recent"), sym: "clock", loc: lRecent})
+		s = append(s, Side{label: T("Trash"), sym: "trash", loc: lTrash})
+		s = append(s, Side{label: T("Bookmarks"), head: true})
+		if len(bms) == 0 {
+			s = append(s, Side{label: T("Add here"), sym: "star", loc: lAddBook})
+		} else {
 			for _, b := range bms {
-				s = append(s, Side{label: filepath.Base(b), glyph: "★ ", loc: b, bm: true})
+				s = append(s, Side{label: filepath.Base(b), sym: "bookmark", loc: b, bm: true, look: getxattr(b, xIcon)})
 			}
 		}
-		s = append(s, Side{label: "Dischi", head: true})
+		s = append(s, Side{label: T("Drives"), head: true})
 		for _, m := range mounts() {
 			u := 0.0
 			if m.total > 0 {
 				u = 1 - float64(m.free)/float64(m.total)
 			}
-			s = append(s, Side{label: m.label, glyph: "◍ ", loc: m.path, bar: m.total > 0, used: u, dev: m.dev, rem: m.removable})
+			s = append(s, Side{label: m.label, sym: map[bool]string{true: "usb", false: "drive"}[m.removable], loc: m.path, bar: m.total > 0, used: u, dev: m.dev, rem: m.removable})
 		}
 		for _, d := range unmounted() {
-			s = append(s, Side{label: d.label, glyph: "◌ ", dev: d.dev, rem: true})
+			s = append(s, Side{label: d.label, sym: "usb", dev: d.dev, rem: true})
 		}
 		a.post(func() {
-			s = append(s, Side{label: "Etichette", head: true})
+			s = append(s, Side{label: T("Tags"), head: true})
 			for _, t := range tagNames {
-				s = append(s, Side{label: t, glyph: "● ", loc: "tag:" + t, col: 1})
+				s = append(s, Side{label: T(t), loc: "tag:" + t, col: 1})
 			}
 			a.side = s
 			a.sideFocus = min(a.sideFocus, len(s)-1)
@@ -1851,7 +1885,7 @@ func unmounted() (out []Mount) {
 			hot := fmt.Sprint(d.Hotplug) == "true" || fmt.Sprint(d.Hotplug) == "1"
 			if fs != "" && mp == "" && hot {
 				if lb == "" {
-					lb = "Disco " + d.Size
+					lb = T("Drive ") + d.Size
 				}
 				out = append(out, Mount{dev: d.Path, label: lb})
 			}
@@ -1881,7 +1915,7 @@ func (a *App) mount(dev string, on bool) {
 				if s == "" {
 					s = err.Error()
 				}
-				a.warn("Disco: " + s)
+				a.warn(T("Drive: ") + s)
 				return
 			}
 			a.refreshSide()
@@ -1890,18 +1924,25 @@ func (a *App) mount(dev string, on bool) {
 					a.goTo(a.pane(), strings.TrimSuffix(strings.TrimSpace(p), "."), "jump")
 				}
 			} else {
-				a.say("Puoi scollegare il disco", "", nil)
+				a.say(T("You can unplug the drive now"), "", nil)
 			}
 		})
 	}()
 }
 
-// ---- ciclo principale
+// ---- main loop
 
 func (a *App) tryQuit() {
+	for i, t := range a.tabs {
+		if tm, ok := t.stage.(*Term); ok && !tm.done && (tm.vim || a.tabs[a.tab] == t) {
+			a.setTab(i)
+			a.push(&Ask{title: T("Something is still open: ") + a.tabName(t), lines: []string{T("What is not saved would be lost.")}, btns: []Btn{{T("Stay"), nil, false}, {T("Quit anyway"), func() { t.stage.kill(); tm.done = true; a.tryQuit() }, true}}})
+			return
+		}
+	}
 	for _, t := range a.tasks {
 		if !t.finished {
-			a.push(&Ask{title: "C'è un'operazione in corso", lines: []string{t.title}, btns: []Btn{{"Resta", nil, false}, {"Interrompi ed esci", func() {
+			a.push(&Ask{title: T("A task is still running"), lines: []string{t.title}, btns: []Btn{{T("Stay"), nil, false}, {T("Stop it and quit"), func() {
 				for _, t := range a.tasks {
 					t.cancel()
 				}
@@ -1913,7 +1954,7 @@ func (a *App) tryQuit() {
 	a.quit = true
 }
 
-// space legge lo spazio libero in sottofondo: un disco di rete fermo non deve bloccare lo schermo.
+// space reads free space in the background: a stalled network drive must not freeze the screen.
 func (a *App) space(loc string) (uint64, uint64) {
 	d, ok := a.disk[loc]
 	if !ok || a.now.Sub(a.diskAt) > 4*time.Second {
@@ -1965,11 +2006,13 @@ func (a *App) loop() {
 	a.dirty = true
 	n := 0
 	frame := 16 * time.Millisecond
+	slow := time.NewTimer(time.Hour)
+	defer slow.Stop()
 	for !a.quit {
 		if a.dirty || a.again {
 			if d := frame - time.Since(a.last); d > 0 && a.again {
 				select {
-				case ev := <-a.term.events:
+				case ev := <-a.win.events:
 					a.event(ev)
 				case fn := <-a.posts:
 					a.now = time.Now()
@@ -1979,12 +2022,15 @@ func (a *App) loop() {
 			}
 			if time.Since(a.last) >= frame || !a.again {
 				a.frame()
+				if a.slow && !a.win.hidden.Load() {
+					slow.Reset(max(time.Millisecond, 33*time.Millisecond-time.Since(a.last)))
+				}
 			}
 			a.drain()
 			continue
 		}
 		select {
-		case ev := <-a.term.events:
+		case ev := <-a.win.events:
 			a.event(ev)
 		case fn := <-a.posts:
 			a.now = time.Now()
@@ -1995,6 +2041,8 @@ func (a *App) loop() {
 			if n++; n%5 == 0 {
 				a.refreshSide()
 			}
+		case <-slow.C:
+			a.now = time.Now()
 		}
 		a.dirty = true
 		a.drain()
@@ -2003,7 +2051,7 @@ func (a *App) loop() {
 func (a *App) drain() {
 	for i := 0; i < 200; i++ {
 		select {
-		case ev := <-a.term.events:
+		case ev := <-a.win.events:
 			a.event(ev)
 		case fn := <-a.posts:
 			a.now = time.Now()
@@ -2018,18 +2066,15 @@ func (a *App) frame() {
 	a.now = time.Now()
 	a.dt = math.Min(.034, a.now.Sub(a.last).Seconds())
 	a.last = a.now
-	a.again, a.dirty = false, false
-	a.w, a.h = a.term.size()
+	a.again, a.dirty, a.slow, a.videoOn = false, false, false, false
+	a.w, a.h = a.win.grid()
 	a.buf = newBuf(a.w, a.h, a.th.bg)
 	a.draw()
-	a.paint.clearBg = 0
-	if a.cfg.Transparent {
-		a.paint.clearBg = a.th.bg
+	a.win.setTitle(a.tabName(a.tabs[a.tab]) + " – verso")
+	a.win.present(a.buf)
+	if a.videoOn {
+		a.win.showVideo(a.videoAt[0], a.videoAt[1])
+	} else {
+		a.win.hideVideo()
 	}
-	if w := a.term.win; w != nil {
-		w.setTitle(a.locName(a.pane().loc) + " – verso")
-		w.present(a.buf)
-		return
-	}
-	os.Stdout.WriteString(a.paint.paint(a.buf))
 }

@@ -12,4 +12,5 @@ StartupNotify=false
 StartupWMClass=verso
 Categories=System;FileTools;FileManager;
 MimeType=inode/directory;
-Keywords=file;cartelle;folder;manager;
+Keywords=files;folders;manager;
+Keywords[it]=file;cartelle;gestore;

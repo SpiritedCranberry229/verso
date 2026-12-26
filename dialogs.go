@@ -24,14 +24,14 @@ func (a *App) drop(m Modal) {
 	}
 }
 
-// ---- campo di testo
+// ---- text field
 
 type Field struct {
 	id   string
 	s    []rune
 	c    int
-	all  bool // testo tutto selezionato: il primo tasto lo sostituisce
-	keep int  // quando all, seleziona solo i primi keep caratteri (nome senza estensione)
+	all  bool // the whole text is selected: the first key replaces it
+	keep int  // with all, select only the first keep characters (name without extension)
 }
 
 func newField(id, s string) *Field { r := []rune(s); return &Field{id: id, s: r, c: len(r)} }
@@ -144,7 +144,7 @@ func (f *Field) draw(a *App, r Rect, fg, bg Color) {
 	}
 }
 
-// ---- cornice comune: il foglio si apre dal centro come una busta
+// ---- shared frame: the sheet opens from the centre like an envelope
 
 func (a *App) sheet(start time.Time, w, h int, title string) (Rect, bool) {
 	b, t := a.buf, a.th
@@ -164,7 +164,7 @@ func (a *App) sheet(start time.Time, w, h int, title string) (Rect, bool) {
 	return r, true
 }
 
-// ---- domanda con pulsanti
+// ---- question with buttons
 
 type Btn struct {
 	label  string
@@ -243,7 +243,7 @@ func (m *Ask) key(a *App, ev Event) {
 	}
 }
 
-// ---- richiesta di testo
+// ---- text prompt
 
 type Prompt struct {
 	title string
@@ -269,10 +269,10 @@ func (m *Prompt) draw(a *App) {
 		a.buf.text(r.x+3, r.y+4, fit(m.hint(m.f.str()), r.w-6), t.orange, 0, 0)
 	}
 	x := a.button(r.x+3, r.y+6, m.btn, "", true, func(Event) { m.fire(a) })
-	a.button(x+1, r.y+6, "Annulla", "", false, func(Event) { a.drop(m) })
+	a.button(x+1, r.y+6, T("Cancel"), "", false, func(Event) { a.drop(m) })
 }
 func (m *Prompt) fire(a *App) {
-	if m.hint != nil && m.hint(m.f.str()) != "" && m.btn != "Applica" {
+	if m.hint != nil && m.hint(m.f.str()) != "" && m.btn != T("Apply") {
 		return
 	}
 	a.drop(m)
@@ -289,7 +289,7 @@ func (m *Prompt) key(a *App, ev Event) {
 	}
 }
 
-// ---- menu contestuale ed elenchi a scelta
+// ---- context menu and choice lists
 
 type Item struct {
 	label, key string
@@ -305,7 +305,7 @@ type Menu struct {
 	title  string
 	sel    int
 	off    int
-	hover  func(int) // anteprima dal vivo
+	hover  func(int) // live preview
 	cancel func()
 	start  time.Time
 }
@@ -419,7 +419,7 @@ func (m *Menu) key(a *App, ev Event) {
 			fn()
 		}
 	default:
-		for d := 1; d <= len(m.items) && ev.text != ""; d++ { // lettera iniziale
+		for d := 1; d <= len(m.items) && ev.text != ""; d++ { // first letter
 			i := (m.sel + d) % len(m.items)
 			if !m.items[i].sep && strings.HasPrefix(strings.ToLower(m.items[i].label), strings.ToLower(ev.text)) {
 				m.sel = i
@@ -432,7 +432,7 @@ func (m *Menu) key(a *App, ev Event) {
 	}
 }
 
-// ---- operazioni in corso: i fogli volano da una cartella all'altra
+// ---- running tasks: sheets fly from one folder to the other
 
 type Tasks struct{ start time.Time }
 
@@ -446,7 +446,7 @@ func (m *Tasks) draw(a *App) {
 		m.start = a.now
 	}
 	a.hot(Rect{0, 0, a.w, a.h}, "", func(Event) { a.drop(m) })
-	r, ok := a.sheet(m.start, 76, min(30, a.h-4), "Operazioni")
+	r, ok := a.sheet(m.start, 76, min(30, a.h-4), T("Tasks"))
 	if !ok {
 		return
 	}
@@ -456,7 +456,7 @@ func (m *Tasks) draw(a *App) {
 	a.hot(c, "", func(Event) { a.drop(m) })
 	y := r.y + 3
 	if len(a.tasks) == 0 {
-		b.center(r, r.y+r.h/2, "Nessuna operazione finora", t.dim, 0, 0)
+		b.center(r, r.y+r.h/2, T("No tasks so far"), t.dim, 0, 0)
 	}
 	for i := len(a.tasks) - 1; i >= 0; i-- {
 		k := a.tasks[i]
@@ -465,17 +465,17 @@ func (m *Tasks) draw(a *App) {
 		}
 		if !k.finished && y+8 < r.y+r.h {
 			w := r.w - 6
-			b.blit(r.x+3, y, folderArt(12, 6, .75, t.fold, t.paper, true))
+			a.lay(r.x+3, y, a.folderPic(12, 6, .75, a.kindCol(KDir), true, ""))
 			dst := t.fold
-			if k.op == "cestina" || k.op == "elimina" {
+			if k.op == "trash" || k.op == "delete" {
 				dst = t.red
 			}
-			b.blit(r.x+r.w-15, y, folderArt(12, 6, .75, dst, t.paper, false))
+			a.lay(r.x+r.w-15, y, a.folderPic(12, 6, .75, dst, false, ""))
 			for j := 0; j < 4; j++ {
 				f := math.Mod(float64(a.now.UnixMilli())/1400+float64(j)*.25, 1)
 				px := r.x + 13 + int(f*float64(w-26))
 				py := y + 4 - int(math.Sin(f*math.Pi)*4)
-				fl := math.Abs(math.Cos(f * math.Pi * 3)) // anche i fogli in volo si girano
+				fl := math.Abs(math.Cos(f * math.Pi * 3)) // flying sheets flip too
 				g := "▐▙"
 				if fl < .35 {
 					g = "▐"
@@ -484,7 +484,7 @@ func (m *Tasks) draw(a *App) {
 			}
 			y += 6
 			b.text(r.x+3, y, fit(k.title, w-12), t.fg, 0, Bold)
-			a.button(r.x+r.w-13, y, "Interrompi", "", false, func(Event) { k.cancel() })
+			a.button(r.x+r.w-13, y, T("Stop"), "", false, func(Event) { k.cancel() })
 			y++
 			f := k.frac()
 			a.bar(Rect{r.x + 3, y, w, 1}, min(.899, f), t.green, 0)
@@ -498,7 +498,7 @@ func (m *Tasks) draw(a *App) {
 				sp := float64(d) / el
 				s += ", " + human(int64(sp)) + "/s"
 				if left := float64(k.total.Load()-d) / sp; left > 1 {
-					s += ", ancora " + time.Duration(left*float64(time.Second)).Round(time.Second).String()
+					s += T(", left: ") + time.Duration(left*float64(time.Second)).Round(time.Second).String()
 				}
 			}
 			b.text(r.x+3, y, s, t.dim, 0, 0)
@@ -528,11 +528,11 @@ func (m *Tasks) draw(a *App) {
 	}
 }
 
-// ---- rinomina in blocco con anteprima dal vivo
+// ---- bulk rename with live preview
 
 type Batch struct {
 	l     []*Entry
-	f     [3]*Field // trova, sostituisci, modello
+	f     [3]*Field // find, replace, pattern
 	sel   int
 	regex bool
 	start time.Time
@@ -546,7 +546,7 @@ func (m *Batch) result() (out []pair) {
 	if m.regex && find != "" {
 		var err error
 		if re, err = regexp.Compile(find); err != nil {
-			m.err = "Espressione regolare non valida"
+			m.err = T("Invalid regular expression")
 		}
 	}
 	seen := map[string]bool{}
@@ -564,14 +564,14 @@ func (m *Batch) result() (out []pair) {
 		}
 		n := m.f[2].str()
 		wd := len(fmt.Sprint(len(m.l)))
-		n = strings.NewReplacer("{nome}", stem, "{n}", fmt.Sprintf("%0*d", wd, i+1), "{data}", e.mtime.Format("2006-01-02"),
-			"{MAIUSCOLO}", strings.ToUpper(stem), "{minuscolo}", strings.ToLower(stem)).Replace(n) + ext
+		n = strings.NewReplacer(T("{name}"), stem, "{n}", fmt.Sprintf("%0*d", wd, i+1), T("{date}"), e.mtime.Format("2006-01-02"),
+			T("{UPPER}"), strings.ToUpper(stem), T("{lower}"), strings.ToLower(stem)).Replace(n) + ext
 		if s := badName(n); s != "" && m.err == "" {
 			m.err = s
 		}
 		to := filepath.Join(filepath.Dir(e.path), n)
 		if seen[to] && m.err == "" {
-			m.err = "Due file avrebbero lo stesso nome: aggiungi {n}"
+			m.err = T("Two files would get the same name: add {n}")
 		}
 		seen[to] = true
 		out = append(out, pair{e.path, to})
@@ -583,13 +583,13 @@ func (m *Batch) draw(a *App) {
 		m.start = a.now
 	}
 	a.hot(Rect{0, 0, a.w, a.h}, "", func(Event) {})
-	r, ok := a.sheet(m.start, 92, a.h-4, "Rinomina "+plural(len(m.l), "elemento", "elementi"))
+	r, ok := a.sheet(m.start, 92, a.h-4, T("Rename ")+plural(len(m.l), T("item"), T("items")))
 	if !ok {
 		return
 	}
 	b, t := a.buf, a.th
 	y := r.y + 3
-	for i, s := range []string{"Trova", "Sostituisci", "Modello"} {
+	for i, s := range []string{T("Find"), T("Replace"), T("Pattern")} {
 		b.text(r.x+3, y, s, t.dim, 0, 0)
 		bg := t.bg
 		if m.sel == i {
@@ -605,13 +605,13 @@ func (m *Batch) draw(a *App) {
 		a.hot(fr, "", func(Event) { m.sel = i })
 		y++
 	}
-	b.text(r.x+16, y, fit("{nome} {n} {data} {MAIUSCOLO} {minuscolo}; l'estensione resta", r.w-20), t.dim, 0, 0)
+	b.text(r.x+16, y, fit(T("{name} {n} {date} {UPPER} {lower}; the extension stays"), r.w-20), t.dim, 0, 0)
 	y += 2
 	res := m.result()
 	w := (r.w - 10) / 2
 	for i, p := range res {
 		if y >= r.y+r.h-3 {
-			b.text(r.x+3, y, fmt.Sprintf("e altri %d", len(res)-i), t.dim, 0, 0)
+			b.text(r.x+3, y, fmt.Sprintf(T("and %d more"), len(res)-i), t.dim, 0, 0)
 			break
 		}
 		o, n := filepath.Base(p.from), filepath.Base(p.to)
@@ -625,13 +625,13 @@ func (m *Batch) draw(a *App) {
 		y++
 	}
 	y = r.y + r.h - 2
-	x := a.button(r.x+3, y, "Rinomina", "Invio", true, func(Event) { m.fire(a) }) + 1
-	rl := "Regex: no"
+	x := a.button(r.x+3, y, T("Rename"), T("Enter"), true, func(Event) { m.fire(a) }) + 1
+	rl := T("Regex: off")
 	if m.regex {
-		rl = "Regex: sì"
+		rl = T("Regex: on")
 	}
 	x = a.button(x, y, rl, "Ctrl+R", false, func(Event) { m.regex = !m.regex })
-	x = a.button(x, y, "Annulla", "Esc", false, func(Event) { a.drop(m) })
+	x = a.button(x, y, T("Cancel"), "Esc", false, func(Event) { a.drop(m) })
 	b.text(x+2, y, fit(m.err, r.x+r.w-x-4), t.red, 0, 0)
 }
 func (m *Batch) fire(a *App) {
@@ -659,7 +659,7 @@ func (m *Batch) key(a *App, ev Event) {
 	}
 }
 
-// ---- testo a pagina: aiuto e risultati dei comandi
+// ---- paged text: help and command output
 
 type Page struct {
 	title string
@@ -695,7 +695,7 @@ func (m *Page) draw(a *App) {
 		}
 	}
 	if len(m.lines) > vis {
-		b.right(r.x+r.w-3, r.y+1, "scorri con ↑ ↓", t.dim, 0, 0)
+		b.right(r.x+r.w-3, r.y+1, T("scroll with ↑ ↓"), t.dim, 0, 0)
 	}
 }
 func (m *Page) key(a *App, ev Event) {
@@ -717,7 +717,7 @@ func (m *Page) key(a *App, ev Event) {
 	}
 }
 
-// ---- benvenuto: si sceglie come usare verso
+// ---- welcome: choose how to use verso
 
 type Welcome struct {
 	start time.Time
@@ -748,19 +748,19 @@ func (m *Welcome) draw(a *App) {
 	b.tint(Rect{0, 0, a.w, a.h}, t.bg, .8)
 	a.hot(Rect{0, 0, a.w, a.h}, "", func(Event) {})
 	k := a.prog(m.start, a.ms(1100))
-	// il foglio esce dalla cartella, si gira e diventa la scelta
+	// the sheet leaves the folder, flips and becomes the choice
 	cx := a.w / 2
 	top := max(1, (a.h-24)/2)
-	if a.h < 26 { // finestra bassa: niente disegno
+	if a.h < 26 { // short window: no picture
 		top = (a.h-14)/2 - 10
 	} else {
-		b.blit(cx-10, top, folderArt(20, 9, easeOut(k*2.2), t.fold, t.paper, true))
+		a.lay(cx-10, top, a.folderPic(20, 9, easeOut(k*2.2), a.kindCol(KDir), true, ""))
 	}
 	b.center(Rect{0, 0, a.w, 1}, top+10, "verso", t.fg, 0, Bold)
-	b.center(Rect{0, 0, a.w, 1}, top+11, "Ogni file ha un retro. Come vuoi cominciare?", t.dim, 0, 0)
+	b.center(Rect{0, 0, a.w, 1}, top+11, T("Every file has a back. How do you want to start?"), t.dim, 0, 0)
 	w, h := min(34, (a.w-4)/2), 9
-	for i, s := range [][]string{{"Base", "Icone grandi, pulsanti,", "clic e doppio clic, come", "i file manager di sempre."},
-		{"Avanzata", "Elenco, permessi, git, due", "pannelli, tasti alla vim e", "pannello dei dettagli."}} {
+	for i, s := range [][]string{{T("Basic"), T("Large icons, buttons,"), T("click and double click,"), T("like any file manager.")},
+		{T("Advanced"), T("List, permissions, git, two"), T("panes, vim-like keys and a"), T("details panel.")}} {
 		x := cx - w - 1
 		if i == 1 {
 			x = cx + 1
@@ -786,7 +786,7 @@ func (m *Welcome) draw(a *App) {
 			face.text(3, 3+j, l, t.dim, 0, 0)
 		}
 		if m.sel == i {
-			face.text(3, 7, "Invio per scegliere", t.accent, 0, 0)
+			face.text(3, 7, T("Enter to choose"), t.accent, 0, 0)
 		}
 		back := newBuf(w, h, t.paper)
 		b.flipDraw(back, face, float64(x)+float64(w)/2, float64(top+13)+float64(h)/2, math.Pi*easeInOut(q), 1)
@@ -798,5 +798,5 @@ func (m *Welcome) draw(a *App) {
 			a.hot(r, "", func(Event) { m.pick(a, i == 1) })
 		}
 	}
-	b.center(Rect{0, 0, a.w, 1}, min(a.h-1, top+23), "Puoi cambiare quando vuoi, in alto a destra o con /base e /avanzata", t.dim, 0, 0)
+	b.center(Rect{0, 0, a.w, 1}, min(a.h-1, top+23), T("You can switch any time, at the top right or with /basic and /advanced"), t.dim, 0, 0)
 }
