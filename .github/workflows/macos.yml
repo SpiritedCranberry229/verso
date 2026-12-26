@@ -27,7 +27,7 @@ jobs:
       - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q mpv ffmpeg
       - name: Test
         run: |
-          mkdir -p shots
+          set -o pipefail; mkdir -p shots
           VERSO_SHOTS="$PWD/shots" go test -count=1 -v -timeout 240s . 2>&1 | tail -150
       - name: Open the app
         if: always()
