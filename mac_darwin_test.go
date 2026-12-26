@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 )
 
@@ -193,10 +194,13 @@ func TestMacLive(t *testing.T) {
 		})
 		time.Sleep(60 * time.Millisecond)
 	}
+	var keyEvent func(c objc.ID, s objc.SEL, kind uint, at nsPoint, mods uint, when float64, win int, ctx, chars, plain objc.ID, again bool, code uint16) objc.ID
+	fn, _ := purego.Dlsym(purego.RTLD_DEFAULT, "objc_msgSend") // with its types: small arguments share a slot on Apple silicon
+	purego.RegisterFunc(&keyEvent, fn)
 	key := func(code uint16, chars string, mods uint) {
 		for _, k := range []uint{10, 11} {
 			post(func(win int) objc.ID {
-				return send(class("NSEvent"), "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:",
+				return keyEvent(class("NSEvent"), sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
 					k, nsPoint{}, mods, float64(0), win, objc.ID(0), ns(chars), ns(chars), false, code)
 			})
 		}
