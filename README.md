@@ -36,6 +36,12 @@ It runs on **Linux** (x86_64 and ARM64) and **macOS 13 or later** (Apple silicon
 
 Every file is on the [latest release](https://github.com/SpiritedCranberry229/verso/releases/latest) page. Download the one for your system, or copy the commands below.
 
+The repository is private: from the browser, sign in to GitHub first. The commands need [GitHub CLI](https://cli.github.com), signed in once on each machine:
+
+```bash
+gh auth login
+```
+
 | System | File |
 |---|---|
 | Debian, Ubuntu, Mint | `verso_…_amd64.deb`, or `arm64` for ARM |
@@ -47,7 +53,7 @@ Every file is on the [latest release](https://github.com/SpiritedCranberry229/ve
 ### Debian, Ubuntu, Mint
 
 ```bash
-curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso_2.1.0_$(dpkg --print-architecture).deb"
+gh release download v2.1.0 -R SpiritedCranberry229/verso -p "*_$(dpkg --print-architecture).deb"
 ```
 
 ```bash
@@ -57,7 +63,11 @@ sudo apt install ./verso_2.1.0_*.deb
 ### Fedora, openSUSE
 
 ```bash
-sudo dnf install "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1.$(uname -m).rpm"
+gh release download v2.1.0 -R SpiritedCranberry229/verso -p "*.$(uname -m).rpm"
+```
+
+```bash
+sudo dnf install ./verso-2.1.0-1.*.rpm
 ```
 
 On openSUSE, use `zypper install --allow-unsigned-rpm` in place of `dnf install`.
@@ -65,7 +75,7 @@ On openSUSE, use `zypper install --allow-unsigned-rpm` in place of `dnf install`
 ### Arch
 
 ```bash
-curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1-$(uname -m).pkg.tar.zst"
+gh release download v2.1.0 -R SpiritedCranberry229/verso -p "*-$(uname -m).pkg.tar.zst"
 ```
 
 ```bash
@@ -74,7 +84,7 @@ sudo pacman -U verso-2.1.0-1-*.pkg.tar.zst
 
 ### macOS
 
-1. Open the `.dmg` and drag verso onto Applications.
+1. Download the `.dmg`, open it and drag verso onto Applications.
 2. Install the programs that play videos and music, with [Homebrew](https://brew.sh):
 
    ```bash
@@ -88,7 +98,7 @@ sudo pacman -U verso-2.1.0-1-*.pkg.tar.zst
 Everything goes into `~/.local`, menu entry included.
 
 ```bash
-git clone --depth 1 https://github.com/SpiritedCranberry229/verso && ./verso/install.sh
+gh repo clone SpiritedCranberry229/verso && ./verso/install.sh
 ```
 
 The script tells you which of the programs verso works with are missing. The packages above install them for you.
