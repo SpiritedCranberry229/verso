@@ -237,6 +237,7 @@ func appsFor(e *Entry) (exact, near []deskApp) {
 
 const systemOpen = "xdg-open"
 const audioPlayer = "Audacious"
+const getMPV = ""
 
 func makeDefault() error {
 	return exec.Command("xdg-mime", "default", "verso.desktop", "inode/directory").Run()

@@ -99,7 +99,7 @@ var (
 func init() {
 	runtime.LockOSThread()                                              // the window belongs to the first thread
 	for _, d := range []string{"/usr/local/bin", "/opt/homebrew/bin"} { // the Finder starts programs without them
-		if p := os.Getenv("PATH"); isDir(d) && !contains(strings.Split(p, ":"), d) {
+		if p := os.Getenv("PATH"); !contains(strings.Split(p, ":"), d) {
 			os.Setenv("PATH", d+":"+p)
 		}
 	}

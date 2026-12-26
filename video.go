@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -74,8 +75,7 @@ func (a *App) playVideo(path string) {
 	m, err := a.startVideoMPV(args, []string{"time-pos", "duration", "pause", "eof-reached", "mute", "volume", "speed", "track-list", "chapter-list"}, func(e mpvEvent) { v.event(a, e) })
 	if err != nil {
 		if errors.Is(err, errNoMPV) {
-			a.warn(T("Install mpv to watch videos inside verso"))
-			a.openSystem(path)
+			a.needMPV(path)
 		} else {
 			a.warn(T("It does not start: ") + err.Error())
 		}
@@ -87,6 +87,20 @@ func (a *App) playVideo(path string) {
 	}
 	v.load(a, 0)
 	a.openStage(v)
+}
+
+// needMPV says what is missing and waits: another program opened by itself would cover the message.
+func (a *App) needMPV(path string) {
+	b := []Btn{{T("Close"), nil, false}, {T("Open elsewhere"), func() { a.openSystem(path) }, false}}
+	lines := []string{T("They play inside verso through a free program, mpv."), howToGet("mpv")}
+	if getMPV != "" {
+		lines = []string{lines[0], T("To install it, write this in the terminal:"), "", getMPV}
+		if _, err := exec.LookPath("brew"); err != nil {
+			lines = append(lines, "", T("It needs Homebrew first: see brew.sh"))
+		}
+		b = append([]Btn{{T("Copy the command"), func() { a.copyText(getMPV) }, false}}, b...)
+	}
+	a.push(&Ask{title: T("Music and videos need mpv"), lines: lines, btns: b})
 }
 
 func (a *App) shotDir() string {

@@ -286,7 +286,16 @@ func TestMacLive(t *testing.T) {
 		key(53, "\x1b", 0)
 		time.Sleep(500 * time.Millisecond)
 	}
-	if noMpv == nil {
+	if noMpv != nil {
+		os.WriteFile(filepath.Join(h, "brano.mp3"), []byte("ID3"), 0o644)
+		time.Sleep(time.Second)
+		open("brano.mp3")
+		key(36, "\r", 0)
+		time.Sleep(time.Second)
+		shot("manca-mpv")
+		key(53, "\x1b", 0)
+		time.Sleep(500 * time.Millisecond)
+	} else {
 		open("brano.mp3")
 		key(36, "\r", 0)
 		time.Sleep(4 * time.Second)

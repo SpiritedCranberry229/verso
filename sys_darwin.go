@@ -92,6 +92,7 @@ func mountDrive(dev string, on bool) (where, msg string, err error) {
 
 const systemOpen = "open"
 const audioPlayer = "mpv"
+const getMPV = "brew install mpv ffmpeg librsvg"
 const canBeDefault = false // the Finder keeps this place
 
 // isProgram: a folder that is really an application.

@@ -75,8 +75,7 @@ func (a *App) playList(l []string, at int) {
 	if m == nil {
 		m = &Music{tap: newTap(), born: a.now}
 		if !a.startEngine(m, a.cfg.AudioEngine != "mpv") {
-			a.warn(T("Install audacious or mpv to play music inside verso"))
-			a.openSystem(l[at])
+			a.needMPV(l[at])
 			return
 		}
 		a.music = m

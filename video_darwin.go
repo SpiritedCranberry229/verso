@@ -29,8 +29,8 @@ type videoLayer struct {
 }
 
 var (
-	mpvOnce     sync.Once
-	mpvLibErr   error
+	mpvMu       sync.Mutex
+	mpvReady    bool
 	mpvCreate   func() uintptr
 	mpvOption   func(uintptr, string, string) int32
 	mpvInit     func(uintptr) int32
@@ -49,29 +49,33 @@ type mpvParam struct {
 }
 
 func loadMPV() error {
-	mpvOnce.Do(func() {
-		var lib uintptr
-		for _, d := range []string{"/opt/homebrew/lib/", "/usr/local/lib/", "/opt/local/lib/", "/opt/homebrew/opt/mpv/lib/", "/usr/local/opt/mpv/lib/"} {
-			for _, n := range []string{"libmpv.2.dylib", "libmpv.dylib"} {
-				if exists(d+n) && lib == 0 {
-					lib, mpvLibErr = purego.Dlopen(d+n, purego.RTLD_LAZY|purego.RTLD_LOCAL)
-				}
+	mpvMu.Lock()
+	defer mpvMu.Unlock()
+	if mpvReady { // when it is missing, look again: it may have been installed meanwhile
+		return nil
+	}
+	var lib uintptr
+	var err error
+	for _, d := range []string{"/opt/homebrew/lib/", "/usr/local/lib/", "/opt/local/lib/", "/opt/homebrew/opt/mpv/lib/", "/usr/local/opt/mpv/lib/"} {
+		for _, n := range []string{"libmpv.2.dylib", "libmpv.dylib"} {
+			if exists(d+n) && lib == 0 {
+				lib, err = purego.Dlopen(d+n, purego.RTLD_LAZY|purego.RTLD_LOCAL)
 			}
 		}
-		if lib == 0 {
-			if mpvLibErr == nil {
-				mpvLibErr = errNoMPV
-			}
-			return
+	}
+	if lib == 0 {
+		if err == nil {
+			err = errNoMPV
 		}
-		mpvLibErr = nil
-		for n, f := range map[string]any{"mpv_create": &mpvCreate, "mpv_set_option_string": &mpvOption, "mpv_initialize": &mpvInit, "mpv_wait_event": &mpvWait,
-			"mpv_terminate_destroy": &mpvDestroy, "mpv_render_context_create": &mpvRender, "mpv_render_context_update": &mpvUpdate,
-			"mpv_render_context_render": &mpvDraw, "mpv_render_context_free": &mpvFree, "mpv_error_string": &mpvErrorStr} {
-			purego.RegisterLibFunc(f, lib, n)
-		}
-	})
-	return mpvLibErr
+		return err
+	}
+	for n, f := range map[string]any{"mpv_create": &mpvCreate, "mpv_set_option_string": &mpvOption, "mpv_initialize": &mpvInit, "mpv_wait_event": &mpvWait,
+		"mpv_terminate_destroy": &mpvDestroy, "mpv_render_context_create": &mpvRender, "mpv_render_context_update": &mpvUpdate,
+		"mpv_render_context_render": &mpvDraw, "mpv_render_context_free": &mpvFree, "mpv_error_string": &mpvErrorStr} {
+		purego.RegisterLibFunc(f, lib, n)
+	}
+	mpvReady = true
+	return nil
 }
 
 func (a *App) startVideoMPV(args []string, props []string, on func(mpvEvent)) (*MPV, error) {
