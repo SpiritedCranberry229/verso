@@ -168,6 +168,7 @@ func (b *Buf) flipDraw(front, back *Buf, cx, cy float64, ang, scale float64) {
 			b.put(x, y, r, "", fg, bg, c.at, 1)
 			if c.pic != nil && b.clip.has(x, y) && b.alpha >= .04 {
 				p := &b.c[y*b.w+x]
+				p.under = nil
 				p.pic, p.pa, p.tc, p.tk = c.pic, uint8(float64(c.pa)*b.alpha), c.tc, c.tk
 				kx, ky := W/(2*math.Max(hw, .5)), H/(bot-top) // source cells per cell
 				p.sw, p.sh = int16(float64(c.sw)*kx), int16(float64(c.sh)*ky)

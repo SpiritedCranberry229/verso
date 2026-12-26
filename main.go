@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const version = "2.0"
+const version = "2.1"
 
 const usage = `verso, the file manager where every file has a back.
 
@@ -116,7 +116,7 @@ func main() {
 	}()
 	a := &App{win: win, cfg: cfg, th: themeBy(cfg.Theme).accented(cfg.Accent), posts: make(chan func(), 4096), springs: map[string]float64{},
 		pv: map[string]*Preview{}, pvSem: make(chan bool, 4), pix: map[string]*Pic{}, sizes: map[string]int64{}, sizing: map[string]bool{},
-		flash: map[string]time.Time{}, sideFocus: -1, now: time.Now(), last: time.Now(), chooser: chooser, cdFile: cdFile, mx: -1, my: -1}
+		flash: map[string]time.Time{}, sideFocus: -1, sideSeen: -1, now: time.Now(), last: time.Now(), chooser: chooser, cdFile: cdFile, mx: -1, my: -1}
 	win.ras.loaded = func() {
 		win.reload.Store(true)
 		a.post(func() {})

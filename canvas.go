@@ -276,11 +276,52 @@ func (b *Buf) pic(x, y, cw, ch int, p *Pic) {
 			if !b.clip.has(x+i, y+j) {
 				continue
 			}
-			b.put(x+i, y+j, ' ', "", 0, 0, 0, 1)
 			c := &b.c[(y+j)*b.w+x+i]
+			var under *Cell
+			if c.pic != nil || c.r != ' ' && c.r != 0 {
+				seen, solid := p.look(i*cw, j*ch, cw, ch)
+				if !seen {
+					continue
+				}
+				if !solid || b.alpha < 1 {
+					under = c.kept(3)
+				}
+			}
+			b.put(x+i, y+j, ' ', "", 0, 0, 0, 1)
+			c.under = under
 			c.pic, c.sx, c.sy, c.sw, c.sh, c.pa, c.tk = p, int16(i*cw), int16(j*ch), int16(cw), int16(ch), uint8(b.alpha*255), 0
 		}
 	}
+}
+
+// look tells whether a piece of the picture shows anything, and whether it hides everything.
+func (p *Pic) look(x, y, w, h int) (seen, solid bool) {
+	solid = x+w <= p.w && y+h <= p.h
+	for j := y; j < min(y+h, p.h); j++ {
+		row := p.p[(j*p.w+x)*4 : (j*p.w+min(x+w, p.w))*4]
+		for i := 3; i < len(row); i += 4 {
+			seen = seen || row[i] != 0
+			solid = solid && row[i] == 255
+			if seen && !solid {
+				return
+			}
+		}
+	}
+	return
+}
+
+// kept copies a cell that goes under a picture, with at most n more below it.
+func (c *Cell) kept(n int) *Cell {
+	u := *c
+	if u.w != 1 { // half of a wide character
+		u.r, u.x, u.w = ' ', "", 1
+	}
+	if n == 0 {
+		u.under = nil
+	} else if u.under != nil {
+		u.under = u.under.kept(n - 1)
+	}
+	return &u
 }
 
 // paste copies a cell from another buffer, picture included.
@@ -290,6 +331,11 @@ func (b *Buf) paste(x, y int, c Cell) {
 		p := &b.c[y*b.w+x]
 		p.pic, p.sx, p.sy, p.sw, p.sh, p.tc, p.tk = c.pic, c.sx, c.sy, c.sw, c.sh, c.tc, c.tk
 		p.pa = uint8(float64(c.pa) * b.alpha)
+		if p.under = c.under; p.under != nil && b.alpha < 1 {
+			u := *c.under
+			u.r, u.under, u.pa = ' ', nil, uint8(float64(u.pa)*b.alpha)
+			p.under = &u
+		}
 	}
 }
 func (c *Cell) veil(col Color, t float64) {
@@ -304,6 +350,12 @@ func (c *Cell) veil(col Color, t float64) {
 		c.tc = mix(c.tc, col, t/n)
 	}
 	c.tk = uint8(n * 255)
+	if c.under != nil {
+		u := *c.under
+		u.fg = mix(u.fg, col, t)
+		u.veil(col, t)
+		c.under = &u
+	}
 }
 
 // tile draws the piece of a picture that belongs to a cell.

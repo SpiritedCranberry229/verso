@@ -265,6 +265,8 @@ type App struct {
 	flash     map[string]time.Time
 	side      []Side
 	sideFocus int // -1 = none
+	sideTop   int // rows scrolled away
+	sideSeen  int // the last sideFocus drawn
 	typed     string
 	typedAt   time.Time
 	clickAt   time.Time

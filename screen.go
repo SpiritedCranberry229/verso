@@ -82,6 +82,7 @@ type Cell struct {
 	sx, sy, sw, sh int16
 	pa, tk         uint8 // its opacity, and how much of tc covers it
 	tc             Color
+	under          *Cell // what is seen through the picture; never changed, only replaced
 }
 
 type Buf struct {
@@ -140,8 +141,10 @@ func (b *Buf) put(x, y int, r rune, x2 string, fg, bg Color, at uint8, w int) {
 	if b.alpha < 1 {
 		nf = mix(nb, fg, b.alpha)
 	}
-	if bg != 0 {
+	if bg != 0 && (b.alpha >= 1 || p.pic == nil) {
 		*p = Cell{}
+	} else if bg != 0 { // half-transparent: the picture still shows
+		p.veil(bg, b.alpha)
 	}
 	p.r, p.x, p.fg, p.bg, p.at, p.w = r, x2, nf, nb, at, uint8(w)
 	if w == 2 {

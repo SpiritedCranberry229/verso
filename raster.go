@@ -314,7 +314,16 @@ func fitImage(im image.Image, w, h int) *image.RGBA {
 func (r *Raster) cell(x, y int, c Cell) {
 	w := r.cw * int(max(1, c.w))
 	r.rect(x, y, w, r.ch, c.bg)
+	r.over(x, y, w, &c)
+}
+
+// over draws what stands on the background: what is under the picture, the picture, the character.
+func (r *Raster) over(x, y, w int, k *Cell) {
+	c := *k
 	if c.pic != nil {
+		if c.under != nil {
+			r.over(x, y, w, c.under)
+		}
 		r.tile(x, y, &c)
 	}
 	if c.r != ' ' && c.r != 0 {

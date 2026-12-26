@@ -434,7 +434,6 @@ func (a *App) spinner(x, y int) {
 func (a *App) drawSide(r Rect) {
 	b, t := a.buf, a.th
 	b.fill(r, t.panel)
-	y := r.y
 	cur := a.pane().loc
 	rows := len(a.side)
 	for _, s := range a.side {
@@ -446,14 +445,40 @@ func (a *App) drawSide(r Rect) {
 		}
 	}
 	tight := rows > r.h
+	if tight {
+		rows = len(a.side)
+	}
+	most := max(0, rows-r.h)
+	if a.sideFocus != a.sideSeen { // the keyboard moved: bring its row into view
+		if a.sideSeen = a.sideFocus; a.sideFocus >= 0 && tight {
+			top := a.sideFocus
+			if top > 0 && a.side[top-1].head {
+				top--
+			}
+			a.sideTop = max(a.sideFocus-r.h+1, min(a.sideTop, top))
+		}
+	}
+	a.sideTop = max(0, min(most, a.sideTop))
+	if most > 0 {
+		a.hots = append(a.hots, Hot{r: r, wheel: func(d int) { a.sideTop += d * 3 }})
+		defer func() {
+			h := max(1, r.h*r.h/rows)
+			y := r.y + (r.h-h)*a.sideTop/most
+			for i := 0; i < h; i++ {
+				b.set(r.x+r.w-1, y+i, '▐', mix(t.panel, t.dim, .45), 0)
+			}
+		}()
+	}
+	y := r.y - a.sideTop
 	for i, s := range a.side {
 		if y >= r.y+r.h {
 			break
 		}
+		if y < r.y { // scrolled away
+			y++
+			continue
+		}
 		if s.head {
-			if s.label == T("Tags") && y+3 > r.y+r.h {
-				break
-			}
 			if !tight && i > 0 {
 				y++
 			}
