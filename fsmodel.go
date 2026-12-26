@@ -324,9 +324,12 @@ func human(n int64) string {
 	return T("very large")
 }
 func thousands(n int64) string {
-	s := strconv.FormatInt(n, 10)
+	s, dot := strconv.FormatInt(n, 10), ","
+	if lang == "it" {
+		dot = "."
+	}
 	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "." + s[i:]
+		s = s[:i] + dot + s[i:]
 	}
 	return s
 }
