@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -40,20 +39,27 @@ func (a *App) startMPV(args []string, props []string, on func(mpvEvent)) (*MPV, 
 	if err != nil {
 		return nil, errNoMPV
 	}
+	return a.talkMPV(props, on, func(m *MPV, base []string) error {
+		m.cmd = exec.Command(bin, append(base, args...)...)
+		m.cmd.SysProcAttr = childAttr()
+		for _, e := range os.Environ() { // our window is X11: mpv must not open one of its own on Wayland
+			if !strings.HasPrefix(e, "WAYLAND_DISPLAY=") {
+				m.cmd.Env = append(m.cmd.Env, e)
+			}
+		}
+		return m.start()
+	})
+}
+
+// talkMPV starts a player with start and connects to its socket.
+func (a *App) talkMPV(props []string, on func(mpvEvent), start func(m *MPV, base []string) error) (*MPV, error) {
 	dir, err := os.MkdirTemp(runtimeDir(), "verso-mpv-")
 	if err != nil {
 		return nil, err
 	}
 	m := &MPV{dir: dir}
 	sock := filepath.Join(dir, "s")
-	m.cmd = exec.Command(bin, append([]string{"--idle=yes", "--no-terminal", "--input-ipc-server=" + sock, "--input-default-bindings=no", "--ytdl=no"}, args...)...)
-	m.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM}
-	for _, e := range os.Environ() { // our window is X11: mpv must not open one of its own on Wayland
-		if !strings.HasPrefix(e, "WAYLAND_DISPLAY=") {
-			m.cmd.Env = append(m.cmd.Env, e)
-		}
-	}
-	if err := m.start(); err != nil {
+	if err := start(m, []string{"--idle=yes", "--no-terminal", "--input-ipc-server=" + sock, "--input-default-bindings=no", "--ytdl=no"}); err != nil {
 		os.RemoveAll(dir)
 		return nil, err
 	}
@@ -87,7 +93,9 @@ func (a *App) startMPV(args []string, props []string, on func(mpvEvent)) (*MPV, 
 			}
 			c.Close()
 		} else {
-			m.cmd.Process.Kill()
+			if m.cmd != nil {
+				m.cmd.Process.Kill()
+			}
 		}
 	}()
 	return m, nil
@@ -102,13 +110,17 @@ func (m *MPV) start() error {
 		res <- err
 		if err == nil {
 			m.cmd.Wait()
-			m.mu.Lock()
-			m.gone = true
-			m.mu.Unlock()
-			os.RemoveAll(m.dir)
+			m.ended()
 		}
 	}()
 	return <-res
+}
+
+func (m *MPV) ended() {
+	m.mu.Lock()
+	m.gone = true
+	m.mu.Unlock()
+	os.RemoveAll(m.dir)
 }
 
 func runtimeDir() string {

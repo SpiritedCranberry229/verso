@@ -1,0 +1,41 @@
+# Builds verso.app on a Mac, tests it in a real window and keeps the disk image
+# and the pictures of the screen for some days. By hand, or when macOS files change.
+name: macOS
+on:
+  workflow_dispatch:
+  push:
+    paths: ["*_darwin*.go", "packaging/macos/**", ".github/workflows/macos.yml"]
+concurrency:
+  group: macos
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet . && ./packaging/macos/build.sh
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q mpv ffmpeg
+      - name: Test
+        run: |
+          mkdir -p shots
+          VERSO_SHOTS="$PWD/shots" go test -count=1 -v -timeout 240s . 2>&1 | tail -150
+      - name: Open the app
+        if: always()
+        run: |
+          hdiutil attach -quiet release/*.dmg && cp -R /Volumes/verso*/verso.app /Applications/
+          open -a verso "$HOME" && sleep 5 && screencapture -x shots/app.png
+          pgrep -lf /Applications/verso.app; osascript -e 'quit app "verso"' || true; sleep 1; ! pgrep -f /Applications/verso.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos
+          path: |
+            release/*.dmg
+            shots
+          retention-days: 14

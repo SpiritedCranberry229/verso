@@ -9,7 +9,7 @@ import (
 )
 
 func (a *App) hot(r Rect, tip string, click func(Event)) {
-	a.hots = append(a.hots, Hot{r: r, tip: tip, click: click})
+	a.hots = append(a.hots, Hot{r: r, tip: keyText(tip), click: click})
 }
 func (a *App) over(r Rect) bool { return a.hover && a.drag == nil && r.has(a.mx, a.my) }
 

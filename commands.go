@@ -935,6 +935,9 @@ func (a *App) help() {
 		}
 		h = append(h, [2]string{fit("/"+c.nm()+" "+T(c.arg), 30), s})
 	}
+	for i := range h {
+		h[i][0] = keyText(h[i][0])
+	}
 	a.push(&Page{title: T("Help"), lines: h})
 }
 

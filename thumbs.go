@@ -208,6 +208,9 @@ func fullImage(e *Entry, m int) *image.RGBA {
 		if im := decodeFile(e.path, m); im != nil {
 			return im
 		}
+		if im := nativeImage(e.path, m); im != nil {
+			return im
+		}
 		return grab(e.path, "0", m)
 	case KVideo:
 		if im := grab(e.path, "3", m); im != nil {
@@ -218,6 +221,9 @@ func fullImage(e *Entry, m int) *image.RGBA {
 		return grab(e.path, "0", m) // embedded cover
 	case KPDF:
 		if e.ext() == "pdf" {
+			if im := nativePage(e.path, 1, m); im != nil {
+				return im
+			}
 			// twice the size, then a good reduction: small text stays readable
 			if out := run(10*time.Second, "pdftoppm", "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", fmt.Sprint(min(3000, m*2)), e.path); out != nil {
 				return decode(bytes.NewReader(out), m)

@@ -318,7 +318,7 @@ func (m *Menu) draw(a *App) {
 	a.hots = append(a.hots, Hot{r: Rect{0, 0, a.w, a.h}, click: func(Event) { m.close(a) }, right: func(Event) { m.close(a) }})
 	w := strW(m.title) + 4
 	for _, i := range m.items {
-		w = max(w, strW(i.label)+strW(i.key)+9)
+		w = max(w, strW(i.label)+strW(keyText(i.key))+9)
 	}
 	vis := min(len(m.items), a.h-4)
 	h := vis + 2
@@ -378,7 +378,7 @@ func (m *Menu) draw(a *App) {
 			lx = b.text(lx, ly, "● ", it.col, bg, 0)
 		}
 		b.text(lx, ly, it.label, fg, bg, 0)
-		b.right(x+w-2, ly, it.key, t.dim, bg, 0)
+		b.right(x+w-2, ly, keyText(it.key), t.dim, bg, 0)
 		if it.fn != nil {
 			a.hot(ir, "", func(Event) { a.drop(m); it.fn() })
 		}

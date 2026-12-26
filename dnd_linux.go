@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/binary"
 	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,39 +14,7 @@ import (
 
 // Drag and drop between verso and other applications (XDND 5), and the clipboard.
 
-func fileURIs(paths []string) string {
-	var sb strings.Builder
-	for _, p := range paths {
-		sb.WriteString((&url.URL{Scheme: "file", Path: p}).String() + "\r\n")
-	}
-	return sb.String()
-}
-
-func parseURIs(s string) (out []string) {
-	host, _ := os.Hostname()
-	for _, l := range strings.Split(s, "\n") {
-		u, err := url.Parse(strings.TrimRight(l, "\r\x00"))
-		if err != nil || u.Scheme != "file" || !filepath.IsAbs(u.Path) || u.Host != "" && u.Host != "localhost" && u.Host != host {
-			continue
-		}
-		out = append(out, filepath.Clean(u.Path))
-	}
-	return
-}
-
 // ---- out of verso
-
-// setOffer tells the window what is being dragged inside the app (nil = nothing).
-func (w *Window) setOffer(p []string) {
-	w.mu.Lock()
-	w.offer = p
-	w.mu.Unlock()
-}
-func (w *Window) offered() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.offer
-}
 
 // under finds what is below the pointer: us, or a window that accepts files.
 func (w *Window) under(x, y int16) (own bool, target, proxy xproto.Window, ver uint32) {
@@ -284,7 +251,7 @@ func (w *Window) dndMessage(typ xproto.Atom, m []uint32) {
 			return
 		}
 		if !in.files {
-			w.dropStatus(from, false)
+			w.dropStatus(uint32(from), false)
 			return
 		}
 		r, err := xproto.TranslateCoordinates(w.x, w.root, w.id, int16(m[2]>>16), int16(m[2])).Reply()
@@ -309,7 +276,7 @@ func (w *Window) dndMessage(typ xproto.Atom, m []uint32) {
 			return
 		}
 		if !in.placed || !in.files {
-			w.dropDone(from, false)
+			w.dropDone(uint32(from), false)
 			*in = dragIn{}
 		} else if in.paths != nil {
 			w.dropEvent("drop")
@@ -339,10 +306,10 @@ func (w *Window) received(prop xproto.Atom, b []byte) {
 		if in.paths = parseURIs(string(b)); len(in.paths) == 0 {
 			in.files = false
 			if in.drop {
-				w.dropDone(in.src, false)
+				w.dropDone(uint32(in.src), false)
 				*in = dragIn{}
 			} else {
-				w.dropStatus(in.src, false)
+				w.dropStatus(uint32(in.src), false)
 			}
 			return
 		}
@@ -355,14 +322,16 @@ func (w *Window) received(prop xproto.Atom, b []byte) {
 }
 
 // Always answer "copy": moving is our own job, and whoever gave the files must never delete them for us.
-func (w *Window) dropStatus(to xproto.Window, ok bool) {
+func (w *Window) dropStatus(from uint32, ok bool) {
+	to := xproto.Window(from)
 	var f, act uint32 = 2, 0
 	if ok {
 		f, act = 3, uint32(w.atom("XdndActionCopy"))
 	}
 	w.message(to, to, "XdndStatus", uint32(w.id), f, 0, 0, act)
 }
-func (w *Window) dropDone(to xproto.Window, ok bool) {
+func (w *Window) dropDone(from uint32, ok bool) {
+	to := xproto.Window(from)
 	var f, act uint32
 	if ok {
 		f, act = 1, uint32(w.atom("XdndActionCopy"))
@@ -498,92 +467,3 @@ func (w *Window) themeCursor(name string) xproto.Cursor {
 }
 
 // ---- app side
-
-// winEvent handles what only a window has. True = the event ends here.
-func (a *App) winEvent(ev Event) bool {
-	w := a.win
-	switch ev.kind {
-	case "redraw":
-		return true
-	case "close":
-		a.tryQuit()
-		return true
-	case "dropleave":
-		if a.drag != nil && a.drag.ext {
-			a.drag, a.press = nil, nil
-		}
-		return true
-	case "dropmove", "drop":
-		ok := false
-		if len(a.modals) == 0 && a.cmd == nil {
-			if a.drag == nil || !a.drag.ext {
-				if e, err := newEntry(ev.files[0]); err == nil {
-					a.press = &Press{p: a.pane()}
-					a.drag = &Drag{paths: ev.files, e: e, from: a.pane(), ext: true}
-				}
-			}
-			if a.drag != nil {
-				m := Event{kind: "mouse", act: "drag", btn: "left", x: ev.x, y: ev.y, ctrl: ev.ctrl}
-				a.mouse(m)
-				ok = a.drag.over != ""
-				if ev.kind == "drop" {
-					m.act = "release"
-					a.mouse(m)
-				}
-			}
-		} else if a.drag != nil && a.drag.ext {
-			a.drag, a.press = nil, nil
-		}
-		if ev.kind == "drop" {
-			w.dropDone(xproto.Window(ev.from), ok)
-		} else {
-			w.dropStatus(xproto.Window(ev.from), ok)
-		}
-		return true
-	case "mouse":
-		if a.drag != nil && a.drag.ext { // the other application vanished without a word
-			a.drag, a.press = nil, nil
-		}
-		if a.drag != nil && a.drag.arc && ev.act == "release" && ev.x < 0 {
-			a.warn(T("To take them out, extract them from the archive first"))
-		}
-	case "key":
-		switch ev.key {
-		case "ctrl++", "ctrl+=":
-			a.textSize(1)
-			return true
-		case "ctrl+-":
-			a.textSize(-1)
-			return true
-		case "ctrl+0":
-			a.textSize(0)
-			return true
-		case "ctrl+v":
-			if len(a.modals) > 0 || a.cmd != nil || a.input != nil { // in a text field, paste text
-				w.paste(0)
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// textSize scales the text of the window (0 = normal size).
-func (a *App) textSize(d int) {
-	if d == 0 {
-		a.cfg.Text = 0
-	} else {
-		a.cfg.Text = max(-6, min(16, a.cfg.Text+d))
-	}
-	a.win.zoomText(a.cfg.Text)
-}
-
-// afterEvent keeps the window informed about what is being dragged.
-func (a *App) afterEvent() {
-	w := a.win
-	if d := a.drag; d != nil && !d.ext && !d.arc {
-		w.setOffer(d.paths)
-	} else {
-		w.setOffer(nil)
-	}
-}

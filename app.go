@@ -479,7 +479,7 @@ func listLoc(loc string) ([]*Entry, error) {
 		return arcList(loc)
 	}
 	if loc == lTrash {
-		return trashList(), nil
+		return trashList(), trashClosed()
 	}
 	return readDir(loc)
 }
@@ -1095,12 +1095,10 @@ func (a *App) openEntry(p *Pane, e *Entry) {
 	case e == nil:
 	case e.trash != nil:
 		a.showCard(p, e, true)
+	case e.isDir && !e.arc && isProgram(e.path):
+		a.openSystem(e.path)
 	case e.isDir:
-		if e.arc {
-			a.goTo(p, e.path, "enter")
-		} else {
-			a.goTo(p, e.path, "enter")
-		}
+		a.goTo(p, e.path, "enter")
 	case e.arc:
 		a.showCard(p, e, false)
 	case browsable(e.name) && e.kind != KExec:
@@ -1822,7 +1820,7 @@ func readXDG() (out []xdgDir) {
 	}
 	for _, x := range [][3]string{{"DESKTOP", "Desktop", "desktop"}, {"DOCUMENTS", "Documents", "document"}, {"DOWNLOAD", "Downloads", "download"},
 		{"PICTURES", "Pictures", "picture"}, {"MUSIC", "Music", "music"}, {"VIDEOS", "Videos", "video"}} {
-		for _, c := range []string{conf[x[0]], filepath.Join(home, x[1]), filepath.Join(home, italian[x[1]])} {
+		for _, c := range []string{conf[x[0]], filepath.Join(home, x[1]), filepath.Join(home, italian[x[1]]), filepath.Join(home, map[string]string{"VIDEOS": "Movies"}[x[0]])} {
 			if fi, err := os.Stat(c); c != "" && filepath.Clean(c) != home && err == nil && fi.IsDir() {
 				out = append(out, xdgDir{x[1], x[2], filepath.Clean(c)})
 				break
@@ -1872,47 +1870,10 @@ func (a *App) refreshSide() {
 	}()
 }
 
-func unmounted() (out []Mount) {
-	b := run(2*time.Second, "lsblk", "-J", "-o", "PATH,LABEL,SIZE,MOUNTPOINT,FSTYPE,RM,HOTPLUG")
-	var v struct{ Blockdevices []blk }
-	if json.Unmarshal(b, &v) != nil {
-		return
-	}
-	var walk func(l []blk)
-	walk = func(l []blk) {
-		for _, d := range l {
-			fs, _ := d.Fstype.(string)
-			mp, _ := d.Mountpoint.(string)
-			lb, _ := d.Label.(string)
-			hot := fmt.Sprint(d.Hotplug) == "true" || fmt.Sprint(d.Hotplug) == "1"
-			if fs != "" && mp == "" && hot {
-				if lb == "" {
-					lb = T("Drive ") + d.Size
-				}
-				out = append(out, Mount{dev: d.Path, label: lb})
-			}
-			walk(d.Children)
-		}
-	}
-	walk(v.Blockdevices)
-	return
-}
-
-type blk struct {
-	Path, Size                         string
-	Label, Mountpoint, Fstype, Hotplug any
-	Children                           []blk
-}
-
 func (a *App) mount(dev string, on bool) {
-	verb := "mount"
-	if !on {
-		verb = "unmount"
-	}
 	go func() {
-		out, err := exec.Command("udisksctl", verb, "--no-user-interaction", "-b", dev).CombinedOutput()
+		where, s, err := mountDrive(dev, on)
 		a.post(func() {
-			s := strings.TrimSpace(string(out))
 			if err != nil {
 				if s == "" {
 					s = err.Error()
@@ -1922,8 +1883,8 @@ func (a *App) mount(dev string, on bool) {
 			}
 			a.refreshSide()
 			if on {
-				if _, p, ok := strings.Cut(s, " at "); ok {
-					a.goTo(a.pane(), strings.TrimSuffix(strings.TrimSpace(p), "."), "jump")
+				if where != "" {
+					a.goTo(a.pane(), where, "jump")
 				}
 			} else {
 				a.say(T("You can unplug the drive now"), "", nil)

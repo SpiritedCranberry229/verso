@@ -344,7 +344,7 @@ func (a *App) shell() {
 	if sh == "" {
 		sh = "/bin/sh"
 	}
-	a.runIn("", []string{sh}, false)
+	a.runIn("", append([]string{sh}, shellArgs...), false)
 }
 
 func isVim(prog string) bool { return contains([]string{"vim", "nvim", "vi"}, filepath.Base(prog)) }

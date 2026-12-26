@@ -196,7 +196,7 @@ func search(ctx context.Context, root string, q *Query, hidden bool, out func([]
 			return nil
 		}
 		n++
-		if d.IsDir() && (!hidden && strings.HasPrefix(d.Name(), ".") || p == "/proc" || p == "/sys" || p == "/dev" || d.Name() == "node_modules" && !hidden) {
+		if d.IsDir() && (!hidden && strings.HasPrefix(d.Name(), ".") || p == "/proc" || p == "/sys" || p == "/dev" || p == "/System/Volumes" || d.Name() == "node_modules" && !hidden) {
 			return filepath.SkipDir
 		}
 		if time.Since(last) > 120*time.Millisecond {

@@ -9,6 +9,7 @@ type Event struct {
 	btn    string // left, middle, right, up, down, back, fwd, none
 	act    string // press, release, drag, move
 	ctrl   bool
+	cmd    bool // came with the Command key of a Mac
 	shift  bool
 	alt    bool
 	files  []string // files dragged from another application

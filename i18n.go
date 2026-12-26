@@ -12,14 +12,17 @@ var lang string // "en" or "it", what is really in use
 func T(s string) string {
 	if lang == "it" {
 		if x, ok := italian[s]; ok {
-			return x
+			return keyText(x)
 		}
 	}
-	return s
+	return keyText(s)
 }
 
 // systemLang reads the language of the desktop session.
 func systemLang() string {
+	if l := desktopLang(); l != "" {
+		return l
+	}
 	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
 		if v := os.Getenv(k); v != "" {
 			if l := os.Getenv("LANGUAGE"); l != "" && v != "C" && v != "POSIX" {

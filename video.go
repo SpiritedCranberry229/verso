@@ -61,8 +61,7 @@ func (a *App) playVideo(path string) {
 		a.setTab(at)
 		return
 	}
-	args := []string{fmt.Sprintf("--wid=%d", a.win.videoWindow()), "--force-window=yes", "--keep-open=yes", "--osc=no", "--osd-level=1", "--input-cursor=no",
-		"--input-vo-keyboard=no", "--cursor-autohide=no", "--stop-screensaver=yes", "--hwdec=" + map[bool]string{true: "no", false: "auto-safe"}[a.cfg.NoHWDec], "--vo=gpu,x11", "--volume-max=130",
+	args := []string{"--keep-open=yes", "--osc=no", "--osd-level=1", "--stop-screensaver=yes", "--hwdec=" + map[bool]string{true: "no", false: safeDecoder}[a.cfg.NoHWDec], "--volume-max=130",
 		"--watch-later-dir=" + filepath.Join(stateDir(), "watch"), "--screenshot-directory=" + a.shotDir(), "--sub-auto=fuzzy", "--audio-display=no",
 		fmt.Sprintf("--volume=%.0f", v.vol)}
 	if a.cfg.SubLang != "" {
@@ -72,7 +71,7 @@ func (a *App) playVideo(path string) {
 		args = append(args, "--alang="+a.cfg.AudioLang)
 	}
 	args = append(args, strings.Fields(a.cfg.MPVArgs)...)
-	m, err := a.startMPV(args, []string{"time-pos", "duration", "pause", "eof-reached", "mute", "volume", "speed", "track-list", "chapter-list"}, func(e mpvEvent) { v.event(a, e) })
+	m, err := a.startVideoMPV(args, []string{"time-pos", "duration", "pause", "eof-reached", "mute", "volume", "speed", "track-list", "chapter-list"}, func(e mpvEvent) { v.event(a, e) })
 	if err != nil {
 		if errors.Is(err, errNoMPV) {
 			a.warn(T("Install mpv to watch videos inside verso"))

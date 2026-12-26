@@ -886,4 +886,12 @@ var italian = map[string]string{
 	"Video previews, visualizer, covers":            "Miniature dei video, visualizzatore, copertine",
 	"SVG drawings":                                  "Disegni SVG",
 	"Just type; Ctrl+S saves":                       "Scrivi e basta; Ctrl+S salva",
+	"Hide verso":                                    "Nascondi verso",
+	"Hide the others":                               "Nascondi gli altri",
+	"Show all":                                      "Mostra tutti",
+	"Window":                                        "Finestra",
+	"Minimise":                                      "Contrai",
+	"Zoom":                                          "Ingrandisci",
+	"missing: ":                                     "manca: ",
+	"macOS keeps the trash closed: allow verso in System Settings, Privacy & Security, Full Disk Access": "macOS tiene chiuso il Cestino: consenti verso in Impostazioni di Sistema, Privacy e sicurezza, Accesso completo al disco",
 }

@@ -1,10 +1,8 @@
 package main
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 )
@@ -55,7 +53,7 @@ func (a *App) builtin(e *Entry) (string, func()) {
 			return "Audacious", func() { a.playMusic(e.path) }
 		}
 	case KPDF:
-		if _, err := exec.LookPath("pdftoppm"); x == "pdf" && err == nil {
+		if x == "pdf" && canPDF() {
 			return T("PDF viewer"), func() { a.viewPDF(e.path) }
 		}
 	case KText, KCode, KConfig:
@@ -127,7 +125,7 @@ func (a *App) open(e *Entry) {
 }
 
 func (a *App) openSystem(path string) {
-	if _, err := exec.LookPath("xdg-open"); err == nil && a.detach("xdg-open", path) == nil {
+	if _, err := exec.LookPath(systemOpen); err == nil && a.detach(systemOpen, path) == nil {
 		a.say(T("Opening ")+filepath.Base(path), "", nil)
 		return
 	}
@@ -147,50 +145,8 @@ var deskMu sync.Mutex
 var deskSeen []deskApp
 var deskLang string
 
-// deskApps reads the installed programs from their .desktop files, once.
-func deskApps() []deskApp {
-	deskMu.Lock()
-	defer deskMu.Unlock()
-	if deskSeen != nil && deskLang == lang {
-		return deskSeen
-	}
-	seen := map[string]bool{}
-	out := []deskApp{}
-	for _, d := range append(dataDirs(), "/var/lib/snapd/desktop") {
-		l, _ := filepath.Glob(filepath.Join(d, "applications", "*.desktop"))
-		for _, f := range l {
-			id := filepath.Base(f)
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			b, _ := os.ReadFile(f)
-			kv, sec := map[string]string{}, ""
-			for _, ln := range strings.Split(string(b), "\n") {
-				if strings.HasPrefix(ln, "[") {
-					sec = strings.TrimSpace(ln)
-				}
-				if k, v, ok := strings.Cut(ln, "="); ok && sec == "[Desktop Entry]" {
-					kv[strings.TrimSpace(k)] = strings.TrimSpace(v)
-				}
-			}
-			if kv["NoDisplay"] == "true" || kv["Hidden"] == "true" || kv["Exec"] == "" || id == "verso.desktop" {
-				continue
-			}
-			nm := kv["Name["+lang+"]"]
-			if nm == "" {
-				nm = kv["Name"]
-			}
-			out = append(out, deskApp{id, nm, kv["Exec"], ";" + kv["MimeType"] + ";", kv["Terminal"] == "true"})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].name) < strings.ToLower(out[j].name) })
-	deskSeen, deskLang = out, lang
-	return out
-}
-
 func (a *App) launch(d deskApp, path string) {
-	argv := desktopArgv(d.exec, path)
+	argv := d.argv(path)
 	if len(argv) == 0 {
 		return
 	}
@@ -229,20 +185,12 @@ func (a *App) openWithMenu(e *Entry, always bool) {
 	if c := a.craftFor(e); c != nil {
 		add(c.name, "craft", func() { a.remember(e.path); a.detach(c.argv...) })
 	}
-	mt := mimeOf(e)
-	fam := strings.Split(mt, "/")[0] + "/"
-	var near []deskApp
-	first := true
-	for _, d := range deskApps() {
-		if strings.Contains(d.mimes, ";"+mt+";") {
-			if first && len(m.items) > 0 {
-				m.items = append(m.items, Item{sep: true})
-			}
-			first = false
-			add(d.name, "app:"+d.id, func() { a.launch(d, e.path) })
-		} else if strings.Contains(d.mimes, ";"+fam) {
-			near = append(near, d)
-		}
+	exact, near := appsFor(e)
+	if len(exact) > 0 && len(m.items) > 0 {
+		m.items = append(m.items, Item{sep: true})
+	}
+	for _, d := range exact {
+		add(d.name, "app:"+d.id, func() { a.launch(d, e.path) })
 	}
 	if len(near) > 0 {
 		m.items = append(m.items, Item{sep: true})

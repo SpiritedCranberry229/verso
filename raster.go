@@ -9,9 +9,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"os/exec"
-	"strconv"
-	"strings"
 	"sync"
 
 	xdraw "golang.org/x/image/draw"
@@ -129,6 +126,9 @@ func (r *Raster) outline(g *glyph, k glyphKey, w int) {
 	}
 	r.mu.Unlock()
 	if emoji {
+		if r.sysGlyph(g, k, w) {
+			return
+		}
 		r.ask(k.r)
 	}
 	var buf sfnt.Buffer
@@ -148,6 +148,9 @@ func (r *Raster) outline(g *glyph, k glyphKey, w int) {
 			g.mask = m
 			return
 		}
+	}
+	if r.sysGlyph(g, k, w) {
+		return
 	}
 	// no font has it yet: a box meanwhile
 	g.mask = image.NewAlpha(image.Rect(0, 0, w, r.ch))
@@ -210,58 +213,6 @@ func (r *Raster) fill(f *sfnt.Font, gi sfnt.GlyphIndex, w int) *image.Alpha {
 	z.DrawOp = draw.Src
 	z.Draw(m, m.Bounds(), image.Opaque, image.Point{})
 	return m
-}
-
-// ask looks in the background for a system font able to draw r.
-func (r *Raster) ask(c rune) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.asked[c] {
-		return
-	}
-	r.asked[c] = true
-	go func() {
-		pat := ":charset=" + strconv.FormatInt(int64(c), 16)
-		if c >= 0x1f000 {
-			pat = "emoji" + pat
-		}
-		out, err := exec.Command("fc-match", "-s", "-f", "%{file}\t%{index}\n", pat).Output()
-		if err != nil {
-			return
-		}
-		found := false
-		for i, l := range strings.Split(string(out), "\n") {
-			name, idx, _ := strings.Cut(l, "\t")
-			n, err := strconv.Atoi(idx)
-			if err != nil || found || i > 40 {
-				break
-			}
-			key := name + "\t" + strconv.Itoa(n&0xffff)
-			r.mu.Lock()
-			f, known := r.files[key]
-			r.mu.Unlock()
-			if !known {
-				f = loadFace(name, n&0xffff)
-			}
-			ok := f != nil && f.draws(c)
-			r.mu.Lock()
-			if _, again := r.files[key]; !again && (ok || f == nil) {
-				if r.files[key] = f; ok {
-					r.extra = append(r.extra, f)
-				}
-			} else if !again {
-				f.fh.Close()
-			}
-			found = ok
-			r.mu.Unlock()
-		}
-		if !found {
-			return
-		}
-		if r.loaded != nil {
-			r.loaded()
-		}
-	}()
 }
 
 func (f *face) draws(c rune) bool {

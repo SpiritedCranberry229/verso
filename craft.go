@@ -1,9 +1,6 @@
 package main
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
@@ -47,54 +44,6 @@ func (a *App) craftFor(e *Entry) *craftApp {
 			if argv := craftArgv(c.app, e.path); argv != nil {
 				return &craftApp{c.name, argv}
 			}
-		}
-	}
-	return nil
-}
-
-func dataDirs() []string {
-	d := os.Getenv("XDG_DATA_HOME")
-	if !filepath.IsAbs(d) {
-		d = filepath.Join(home, ".local/share")
-	}
-	dirs := []string{d, filepath.Join(home, ".local/share/flatpak/exports/share")}
-	for _, d := range strings.Split(os.Getenv("XDG_DATA_DIRS"), ":") {
-		if filepath.IsAbs(d) {
-			dirs = append(dirs, d)
-		}
-	}
-	return append(dirs, "/usr/local/share", "/usr/share", "/var/lib/flatpak/exports/share")
-}
-
-func craftArgv(app, file string) []string {
-	for _, d := range dataDirs() {
-		b, err := os.ReadFile(filepath.Join(d, "applications", "ai.storyteller."+app+".desktop"))
-		if err != nil {
-			continue
-		}
-		main := false
-		for _, l := range strings.Split(string(b), "\n") {
-			if strings.HasPrefix(l, "[") {
-				main = strings.TrimSpace(l) == "[Desktop Entry]"
-			}
-			if v, ok := strings.CutPrefix(l, "Exec="); ok && main {
-				argv := desktopArgv(strings.TrimSpace(v), file)
-				if len(argv) > 0 {
-					if _, err := exec.LookPath(argv[0]); err == nil { // a menu entry can outlive the uninstall
-						for i := 1; i < len(argv); i++ {
-							if argv[i] == file && argv[i-1] == "@@u" { // Flatpak wants a URL here, not a path
-								argv[i] = strings.TrimSpace(fileURIs([]string{file}))
-							}
-						}
-						return argv
-					}
-				}
-			}
-		}
-	}
-	for _, p := range []string{app, filepath.Join(home, ".local/bin", app)} {
-		if q, err := exec.LookPath(p); err == nil {
-			return []string{q, file}
 		}
 	}
 	return nil

@@ -1,6 +1,10 @@
 package main
 
-import "github.com/jezek/xgb/xproto"
+import (
+	"fmt"
+
+	"github.com/jezek/xgb/xproto"
+)
 
 // The picture of a video lives in windows of its own inside ours: the outer one
 // clips, the inner one belongs to mpv, and a transparent one above them lets
@@ -29,24 +33,20 @@ func (w *Window) videoWindow() xproto.Window {
 	return w.video.pic
 }
 
+const safeDecoder = "auto-safe"
+
+// startVideoMPV starts an mpv that draws inside our window.
+func (a *App) startVideoMPV(args []string, props []string, on func(mpvEvent)) (*MPV, error) {
+	return a.startMPV(append([]string{fmt.Sprintf("--wid=%d", a.win.videoWindow()), "--force-window=yes", "--input-cursor=no",
+		"--input-vo-keyboard=no", "--cursor-autohide=no", "--vo=gpu,x11"}, args...), props, on)
+}
+
 func (w *Window) showVideo(pic, clip Rect) {
 	v := &w.video
 	if v.pic == 0 {
 		return
 	}
-	px := func(r Rect) [4]int {
-		x, y, ww, h := r.x*w.ras.cw, r.y*w.ras.ch, r.w*w.ras.cw, r.h*w.ras.ch
-		pw, ph := split(w.size.Load())
-		gw, gh := w.grid()
-		if r.x+r.w >= gw { // up to the very edge
-			ww = pw - x
-		}
-		if r.y+r.h >= gh {
-			h = ph - y
-		}
-		return [4]int{x, y, max(1, ww), max(1, h)}
-	}
-	at := [2][4]int{px(pic), px(clip)}
+	at := [2][4]int{w.pixels(pic), w.pixels(clip)}
 	if at != v.at {
 		v.at = at
 		set := func(id xproto.Window, x, y, ww, h int) {

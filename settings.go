@@ -413,13 +413,16 @@ func (m *Settings) opts(a *App) (l []Opt) {
 		}
 		adv(optText(a, T("Command"), T("Any editor for the terminal, with its options"), c.Editor, T("automatic"), func(s string) { c.Editor = s }))
 	case 7:
-		add(optDo(a, T("Default file manager"), T("Folders opened by other programs will open in verso"), T("Use verso"), func() {
-			if err := exec.Command("xdg-mime", "default", "verso.desktop", "inode/directory").Run(); err != nil {
-				a.warn(T("Not changed: ") + err.Error())
-			} else {
-				a.say(T("verso now opens the folders"), "", nil)
-			}
-		}))
+		if canBeDefault {
+			add(optDo(a, T("Default file manager"), T("Folders opened by other programs will open in verso"), T("Use verso"), func() {
+				if err := makeDefault(); err != nil {
+					a.warn(T("Not changed: ") + err.Error())
+				} else {
+					a.say(T("verso now opens the folders"), "", nil)
+				}
+			}))
+		}
+
 		adv(optDo(a, T("Settings file"), tilde(cfgPath()), T("Show it"), func() { a.save(); m.close(a); a.reveal(a.pane(), cfgPath()) }))
 		adv(optDo(a, T("Start from scratch"), T("Every setting back to the beginning; bookmarks and tags stay"), T("Reset…"), func() {
 			a.push(&Ask{title: T("Reset every setting?"), lines: []string{T("Bookmarks, tags and icons you chose are kept.")}, btns: []Btn{{T("Cancel"), nil, false}, {T("Reset"), func() {
@@ -432,8 +435,7 @@ func (m *Settings) opts(a *App) (l []Opt) {
 			}, true}}})
 		}))
 		head(T("What works inside verso"))
-		for _, x := range [][3]string{{"mpv", "mpv", T("Videos")}, {"vim", "vim nvim vi", T("Text and code")}, {"Audacious", "audacious", T("Music")}, {"FFmpeg", "ffmpeg", T("Video previews, visualizer, covers")},
-			{"Poppler", "pdftoppm", "PDF"}, {"librsvg", "rsvg-convert", T("SVG drawings")}} {
+		for _, x := range partners() {
 			ok := false
 			for _, p := range strings.Fields(x[1]) {
 				if _, err := exec.LookPath(p); err == nil {
@@ -444,7 +446,7 @@ func (m *Settings) opts(a *App) (l []Opt) {
 				if ok {
 					a.buf.text(r.x, r.y, "✓ "+T("installed"), a.th.green, 0, 0)
 				} else {
-					a.buf.text(r.x, r.y, "× "+T("missing: install it with your package manager"), a.th.orange, 0, 0)
+					a.buf.text(r.x, r.y, "× "+howToGet(x[1]), a.th.orange, 0, 0)
 				}
 			}})
 		}

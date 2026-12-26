@@ -10,7 +10,8 @@ func (a *App) event(ev Event) {
 	a.now = time.Now()
 	a.dirty = true
 	defer a.afterEvent()
-	if a.winEvent(ev) {
+	ev, ok := a.osKey(ev)
+	if !ok || a.winEvent(ev) {
 		return
 	}
 	switch ev.kind {

@@ -54,6 +54,10 @@ func (a *App) viewImage(path string) {
 func (a *App) viewPDF(path string) {
 	v := &Viewer{list: []string{path}, pdf: true, page: 1, n: 1}
 	go func() {
+		if n := nativePages(path); n > 0 {
+			a.post(func() { v.n = n })
+			return
+		}
 		out := run(6*time.Second, "pdfinfo", path)
 		for _, l := range strings.Split(string(out), "\n") {
 			if s, ok := strings.CutPrefix(l, "Pages:"); ok {
@@ -82,7 +86,8 @@ func (v *Viewer) load(a *App) {
 	go func() {
 		var im *image.RGBA
 		if v.pdf {
-			if out := run(20*time.Second, "pdftoppm", "-png", "-f", fmt.Sprint(page), "-l", fmt.Sprint(page), "-singlefile", "-scale-to", fmt.Sprint(size), path); out != nil {
+			if im = nativePage(path, page, size); im != nil {
+			} else if out := run(20*time.Second, "pdftoppm", "-png", "-f", fmt.Sprint(page), "-l", fmt.Sprint(page), "-singlefile", "-scale-to", fmt.Sprint(size), path); out != nil {
 				im = decode(bytes.NewReader(out), 8000)
 			}
 		} else if e, err := newEntry(path); err == nil {

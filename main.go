@@ -102,6 +102,11 @@ func main() {
 			os.Exit(2)
 		}
 	}
+	runMain(func() { start(cfg, path, cdFile, chooser) })
+}
+
+// start opens the window and runs until the end.
+func start(cfg Config, path, cdFile, chooser string) {
 	win, err := openWindow(&cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, T("Cannot open the window: %v.\n"), err)
@@ -150,7 +155,7 @@ func main() {
 		locs = []string{untilde(cfg.StartAt)}
 	} else if locs = cfg.Tabs; len(locs) == 0 {
 		wd, err := os.Getwd()
-		if err != nil {
+		if err != nil || wd == "/" { // from a menu or a dock, not from a terminal
 			wd = home
 		}
 		locs = []string{wd}

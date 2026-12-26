@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -99,7 +98,7 @@ func startAudacious(on func(AudioState), fail func()) (*audacious, error) {
 		}
 	}
 	cmd := exec.Command(bin, "-H", fmt.Sprintf("-%d", n))
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM}
+	cmd.SysProcAttr = childAttr()
 	res := make(chan error)
 	dead := make(chan bool)
 	go func() {

@@ -5,11 +5,8 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -77,21 +74,7 @@ func (c *Card) load(a *App, e *Entry) {
 	if e.arc {
 		return
 	}
-	var st syscall.Stat_t
-	if syscall.Stat(e.path, &st) == nil {
-		c.atime = time.Unix(int64(st.Atim.Sec), int64(st.Atim.Nsec))
-	}
-	go func() {
-		if out, err := exec.Command("stat", "-L", "-c", "%W", "--", e.path).Output(); err == nil {
-			if n, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); n > 0 {
-				a.post(func() {
-					if c.e == e {
-						c.birth = time.Unix(n, 0)
-					}
-				})
-			}
-		}
-	}()
+	c.atime, c.birth = fileTimes(e.path)
 	if e.isDir {
 		go func() {
 			p := e.path

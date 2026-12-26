@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	"golang.org/x/sys/unix"
 )
 
 type Entry struct {
@@ -22,6 +24,7 @@ type Entry struct {
 	size          int64
 	mtime         time.Time
 	isDir, isLink bool
+	hid           bool // hidden by the system, without a dot
 	target        string
 	uid, gid      uint32
 	dev, ino      uint64
@@ -46,7 +49,7 @@ func (e *Entry) ext() string {
 	x := strings.TrimPrefix(filepath.Ext(strings.TrimPrefix(e.name, ".")), ".")
 	return strings.ToLower(x)
 }
-func (e *Entry) hidden() bool { return strings.HasPrefix(e.name, ".") }
+func (e *Entry) hidden() bool { return e.hid || strings.HasPrefix(e.name, ".") }
 
 var extKind = map[string]Kind{}
 
@@ -98,7 +101,7 @@ func kindOf(e *Entry) Kind {
 
 func getxattr(path, name string) string {
 	b := make([]byte, 4096)
-	n, err := syscall.Getxattr(path, name, b)
+	n, err := unix.Getxattr(path, name, b)
 	if err != nil || n <= 0 {
 		return ""
 	}
@@ -120,13 +123,13 @@ func readTags(path string) []string {
 }
 func setX(path, name, val string) error {
 	if val == "" {
-		err := syscall.Removexattr(path, name)
-		if err == syscall.ENODATA {
+		err := unix.Removexattr(path, name)
+		if err == errNoAttr {
 			return nil
 		}
 		return err
 	}
-	return syscall.Setxattr(path, name, []byte(val), 0)
+	return unix.Setxattr(path, name, []byte(val), 0)
 }
 
 func newEntry(path string) (*Entry, error) {
@@ -147,6 +150,7 @@ func entryFrom(path string, fi os.FileInfo) *Entry {
 		}
 	}
 	fill(fi)
+	e.hid = flagHidden(fi)
 	if fi.Mode()&os.ModeSymlink != 0 {
 		e.isLink = true
 		e.target, _ = os.Readlink(path)
@@ -519,40 +523,4 @@ func diskSpace(p string) (total, free uint64) {
 		return
 	}
 	return s.Blocks * uint64(s.Bsize), s.Bavail * uint64(s.Bsize)
-}
-
-func unescMount(s string) string {
-	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(s)
-}
-
-func mounts() []Mount {
-	b, _ := os.ReadFile("/proc/self/mounts")
-	seen := map[string]bool{}
-	var out []Mount
-	for _, l := range strings.Split(string(b), "\n") {
-		f := strings.Fields(l)
-		if len(f) < 3 {
-			continue
-		}
-		dev, p, fs := unescMount(f[0]), unescMount(f[1]), f[2]
-		remote := strings.HasPrefix(fs, "nfs") || fs == "cifs" || fs == "smb3" || fs == "fuse.sshfs" || fs == "fuse.rclone"
-		if p != "/" && !remote && (!strings.HasPrefix(dev, "/dev/") || strings.HasPrefix(fs, "squashfs") || seen[dev] ||
-			strings.HasPrefix(p, "/boot") || strings.HasPrefix(p, "/snap") || strings.HasPrefix(p, "/etc") || strings.HasPrefix(p, "/var/lib")) {
-			continue
-		}
-		if fi, err := os.Stat(p); !remote && (err != nil || !fi.IsDir()) {
-			continue
-		}
-		seen[dev] = true
-		m := Mount{dev: dev, path: p, fs: fs, mounted: true, label: filepath.Base(p),
-			removable: strings.HasPrefix(p, "/run/media/") || strings.HasPrefix(p, "/media/") || strings.HasPrefix(p, "/mnt/")}
-		if p == "/" {
-			m.label = T("System")
-		}
-		if !remote {
-			m.total, m.free = diskSpace(p)
-		}
-		out = append(out, m)
-	}
-	return out
 }
