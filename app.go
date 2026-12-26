@@ -49,6 +49,8 @@ type Config struct {
 	Recent                                      []string
 	Tagged                                      map[string][]string
 	CmdHist                                     []string
+	Text, WinW, WinH                            int  // finestra: dimensione del testo e misure
+	NoCraft                                     bool // non preferire le app ArtCraft
 }
 
 func cfgPath() string {
@@ -171,6 +173,7 @@ type Drag struct {
 	since time.Time
 	ctrl  bool
 	arc   bool
+	ext   bool // arriva da un'altra applicazione
 }
 type Press struct {
 	p       *Pane
@@ -1050,6 +1053,10 @@ func (a *App) foreground(argv []string, note string) {
 	if isReal(a.pane().loc) {
 		dir = a.pane().loc
 	}
+	if a.term.win != nil {
+		a.inTerminal(dir, argv, false)
+		return
+	}
 	var err error
 	a.term.suspend(func() {
 		if note != "" {
@@ -1066,16 +1073,23 @@ func (a *App) foreground(argv []string, note string) {
 	}
 }
 func (a *App) detach(argv ...string) error {
-	c := exec.Command(argv[0], argv[1:]...)
-	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	dir := ""
 	if isReal(a.pane().loc) {
-		c.Dir = a.pane().loc
+		dir = a.pane().loc
 	}
+	c := newDetached(dir, argv)
 	if err := c.Start(); err != nil {
 		return err
 	}
 	go c.Wait()
 	return nil
+}
+
+func newDetached(dir string, argv []string) *exec.Cmd {
+	c := exec.Command(argv[0], argv[1:]...)
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	c.Dir = dir
+	return c
 }
 
 func (a *App) remember(path string) {
@@ -1105,8 +1119,12 @@ func (a *App) openFile(e *Entry) {
 		return
 	}
 	if e.kind == KExec && e.mode&0o111 != 0 {
-		a.push(&Ask{title: "Eseguire " + e.name + "?", lines: []string{"È un programma. Partirà in questo terminale", "e alla fine tornerai qui."},
-			btns: []Btn{{"Esegui", func() { a.foreground([]string{e.path}, ""); a.reload() }, false}, {"Mostra i dettagli", func() { a.showCard(a.pane(), e, true) }, false}, {"Annulla", nil, false}}})
+		lines, run := []string{"È un programma. Partirà in questo terminale", "e alla fine tornerai qui."}, func() { a.foreground([]string{e.path}, ""); a.reload() }
+		if a.term.win != nil {
+			lines, run = []string{"È un programma. Partirà in una finestra", "di terminale."}, func() { a.inTerminal(filepath.Dir(e.path), []string{e.path}, true) }
+		}
+		a.push(&Ask{title: "Eseguire " + e.name + "?", lines: lines,
+			btns: []Btn{{"Esegui", run, false}, {"Mostra i dettagli", func() { a.showCard(a.pane(), e, true) }, false}, {"Annulla", nil, false}}})
 		return
 	}
 	if textual && (a.cfg.Advanced || !graphical()) {
@@ -1114,6 +1132,12 @@ func (a *App) openFile(e *Entry) {
 		return
 	}
 	if graphical() {
+		if c := a.craftFor(e); c != nil {
+			if err := a.detach(c.argv...); err == nil {
+				a.say("Apro "+e.name+" con "+c.name, "", nil)
+				return
+			}
+		}
 		if _, err := exec.LookPath("xdg-open"); err == nil {
 			if err := a.detach("xdg-open", e.path); err == nil {
 				a.say("Apro "+e.name, "", nil)
@@ -2001,6 +2025,11 @@ func (a *App) frame() {
 	a.paint.clearBg = 0
 	if a.cfg.Transparent {
 		a.paint.clearBg = a.th.bg
+	}
+	if w := a.term.win; w != nil {
+		w.setTitle(a.locName(a.pane().loc) + " – verso")
+		w.present(a.buf)
+		return
 	}
 	os.Stdout.WriteString(a.paint.paint(a.buf))
 }

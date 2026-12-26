@@ -9,6 +9,10 @@ import (
 func (a *App) event(ev Event) {
 	a.now = time.Now()
 	a.dirty = true
+	defer a.afterEvent()
+	if a.term.win != nil && a.winEvent(ev) {
+		return
+	}
 	switch ev.kind {
 	case "quit":
 		for _, t := range a.tasks {

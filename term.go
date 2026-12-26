@@ -19,6 +19,7 @@ type Term struct {
 	ack    chan bool
 	resume chan bool
 	raw    bool
+	win    *Window // se c'è, si disegna in una finestra e non nel terminale
 }
 
 type Event struct {
@@ -31,6 +32,8 @@ type Event struct {
 	ctrl  bool
 	shift bool
 	alt   bool
+	files []string // file trascinati da un'altra applicazione
+	from  uint32
 }
 
 func ioctl(fd, req, arg uintptr) error {
@@ -75,6 +78,9 @@ func (t *Term) enter() {
 	os.Stdout.WriteString("\x1b[22;0t\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?2004h")
 }
 func (t *Term) leave() {
+	if t.win != nil {
+		t.win.close()
+	}
 	if !t.raw {
 		return
 	}
@@ -95,6 +101,9 @@ func (t *Term) suspend(fn func()) {
 }
 
 func (t *Term) size() (int, int) {
+	if t.win != nil {
+		return t.win.grid()
+	}
 	var ws struct{ r, c, x, y uint16 }
 	ioctl(1, syscall.TIOCGWINSZ, uintptr(unsafe.Pointer(&ws)))
 	if ws.c == 0 {

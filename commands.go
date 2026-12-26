@@ -94,7 +94,24 @@ func init() {
 			a.zoom(max(1, min(4, n)) - 1 - a.cfg.Zoom)
 		}
 	})
-	c("trasparente", "transparent", "", "Usa lo sfondo del terminale", false, func(a *App, _ string) { a.cfg.Transparent = !a.cfg.Transparent; a.paint.prev = nil })
+	c("trasparente", "transparent", "", "Usa lo sfondo del terminale", false, func(a *App, _ string) {
+		if a.term.win != nil {
+			a.warn("Vale solo nel terminale, con verso-tui")
+			return
+		}
+		a.cfg.Transparent = !a.cfg.Transparent
+		a.paint.prev = nil
+	})
+	c("carattere", "textsize font", "+|-|0", "Dimensione del testo (finestra)", false, func(a *App, s string) {
+		a.textSize(map[string]int{"+": 1, "": 1, "-": -1}[s])
+	}, words("+", "-", "0"))
+	c("artcraft", "craft pdfcraft photocraft", "", "Apri i file con le app ArtCraft, se installate (sì/no)", false, func(a *App, _ string) {
+		if a.cfg.NoCraft = !a.cfg.NoCraft; a.cfg.NoCraft {
+			a.say("ArtCraft: no, si usano i programmi predefiniti", "", nil)
+		} else {
+			a.say("ArtCraft: sì, quando l'app è installata", "", nil)
+		}
+	})
 	c("barra", "sidebar", "", "Mostra o nascondi la barra laterale", false, func(a *App, _ string) { a.cfg.NoSide = !a.cfg.NoSide })
 	c("pannello", "infopanel", "", "Mostra o nascondi il pannello dei dettagli", true, func(a *App, _ string) { a.cfg.Info = !a.cfg.Info })
 	c("ordina", "sort", "nome|dimensione|data|tipo", "Cambia l'ordine (ripeti per invertire)", false, func(a *App, s string) {
@@ -517,6 +534,11 @@ func (a *App) compare() {
 }
 
 func (a *App) copyText(s string) {
+	if a.term.win != nil {
+		a.term.win.setClip(s)
+		a.say("Percorso negli appunti", "", nil)
+		return
+	}
 	// OSC 52 funziona anche via SSH; se c'è un desktop uso anche gli strumenti di sistema
 	os.Stdout.WriteString("\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(s)) + "\x07")
 	for _, c := range [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "-ib"}} {

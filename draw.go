@@ -1658,7 +1658,7 @@ func (a *App) drawToasts() {
 
 func (a *App) drawDrag() {
 	d := a.drag
-	if d == nil {
+	if d == nil || a.mx < 0 {
 		return
 	}
 	b, t := a.buf, a.th
