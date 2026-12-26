@@ -1,0 +1,22 @@
+# Parte solo a mano: Actions > Pubblica release > Run workflow.
+# La versione è quella scritta in main.go.
+name: Pubblica release
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet . && go test -count=1 .
+      - run: ./build.sh release
+      - name: Pubblica
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^const version = "\(.*\)"/\1/p' main.go)"
+          gh release create "v$v.0" release/* --target "$GITHUB_SHA" --title "verso $v" --notes-file pacchetti/NOTE.md
