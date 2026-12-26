@@ -5,6 +5,7 @@ version: ${VERSION}
 section: utils
 maintainer: verso <noreply@github.com>
 homepage: https://github.com/SpiritedCranberry229/verso
+license: Apache-2.0
 description: |-
   The file manager where every file has a back.
   Videos, music, text, pictures and PDF files open inside its window,
@@ -24,6 +25,10 @@ contents:
     dst: /usr/share/icons/hicolor/256x256/apps/verso.png
   - src: packaging/THIRD-PARTY-LICENSES.txt
     dst: /usr/share/doc/verso/THIRD-PARTY-LICENSES.txt
+  - src: LICENSE
+    dst: /usr/share/doc/verso/LICENSE
+  - src: NOTICE
+    dst: /usr/share/doc/verso/NOTICE
 overrides:
   deb:
     depends: [mpv, vim | vim-gtk3 | vim-nox | neovim, audacious, ffmpeg, poppler-utils]

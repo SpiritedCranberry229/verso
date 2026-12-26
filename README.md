@@ -30,6 +30,7 @@ It runs on **Linux** (x86_64 and ARM64) and **macOS 13 or later** (Apple silicon
 - [Your files are safe](#your-files-are-safe)
 - [Questions](#questions)
 - [Build it yourself](#build-it-yourself)
+- [Licence](#licence)
 
 ## Install
 
@@ -251,5 +252,15 @@ verso draws every pixel of its window: a grid of cells becomes an image, which g
 | `video.go`, `music.go`, `terminal.go`, `viewer.go` | what opens inside |
 | `*_linux.go`, `*_darwin.go` | what differs between the two systems |
 | `lang_it.go` | the Italian translation |
+
+## Licence
+
+Idea and project by **[SpiritedCranberry229](https://github.com/SpiritedCranberry229)**.
+
+You can use, change and redistribute verso, also in other projects, under the [Apache License 2.0](LICENSE). If you distribute a copy or a version of your own, you must:
+
+- keep the attribution written in [`NOTICE`](NOTICE), with the name of the author;
+- include the licence;
+- say which files you changed.
 
 Fonts and libraries used, with their licences: [`packaging/THIRD-PARTY-LICENSES.txt`](packaging/THIRD-PARTY-LICENSES.txt).

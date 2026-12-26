@@ -14,6 +14,6 @@ for a in amd64 arm64; do
   for p in deb rpm archlinux; do
     ARCH=$a go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0 package -f packaging/nfpm.yaml -p $p -t release/
   done
-  tar czf "release/verso-$VERSION-linux-$a.tar.gz" --transform "s,^,verso-$VERSION/," "dist/verso-linux-$a" install.sh packaging README.md
+  tar czf "release/verso-$VERSION-linux-$a.tar.gz" --transform "s,^,verso-$VERSION/," "dist/verso-linux-$a" install.sh packaging README.md LICENSE NOTICE
 done
 (cd release && sha256sum -- *"$VERSION"* > SHA256SUMS.txt)

@@ -13,7 +13,7 @@ done
 lipo -create "$work/verso-arm64" "$work/verso-amd64" -output "$app/Contents/MacOS/verso"
 sed "s/@VERSION@/$VERSION/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
-cp packaging/macos/verso.icns packaging/THIRD-PARTY-LICENSES.txt "$app/Contents/Resources/"
+cp LICENSE NOTICE packaging/macos/verso.icns packaging/THIRD-PARTY-LICENSES.txt "$app/Contents/Resources/"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 ln -s /Applications "$work/disk/Applications"
