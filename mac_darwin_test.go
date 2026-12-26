@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -139,9 +140,24 @@ func TestMacLive(t *testing.T) {
 			t.Log(argv, string(out), err)
 		}
 	}
+	_, noMpv := exec.LookPath("mpv")
+	if noMpv != nil {
+		t.Log("without mpv: no video and no music")
+		run = func(argv ...string) {
+			if argv[0] != "ffmpeg" {
+				exec.Command(argv[0], argv[1:]...).Run()
+			}
+		}
+	}
 	run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=40", "-f", "lavfi", "-i", "sine=d=40", "-pix_fmt", "yuv420p", "-shortest", filepath.Join(h, "film.mp4"))
 	run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=40", filepath.Join(h, "brano.mp3"))
-	run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=900x600", "-frames:v", "1", filepath.Join(h, "foto.png"))
+	pic := image.NewRGBA(image.Rect(0, 0, 900, 600))
+	for i := range pic.Pix {
+		pic.Pix[i] = []byte{byte(i / 4 % 900 / 4), byte(i / 14400), 160, 255}[i%4]
+	}
+	pf, _ := os.Create(filepath.Join(h, "foto.png"))
+	png.Encode(pf, pic)
+	pf.Close()
 	run("sips", "-s", "format", "heic", filepath.Join(h, "foto.png"), "--out", filepath.Join(h, "foto2.heic"))
 	run("sips", "-s", "format", "pdf", filepath.Join(h, "foto.png"), "--out", filepath.Join(h, "foto3.pdf"))
 
@@ -149,8 +165,12 @@ func TestMacLive(t *testing.T) {
 	cfg := loadConfig()
 	cfg.Welcomed, cfg.Zoom = true, 1
 	go func() { start(cfg, h, "", ""); close(done) }()
-	for i := 0; i < 100 && (theWindow == nil || theWindow.ras == nil); i++ {
-		time.Sleep(50 * time.Millisecond)
+	for t0 := time.Now(); theWindow == nil || theWindow.ras == nil; time.Sleep(50 * time.Millisecond) {
+		if time.Since(t0) > 20*time.Second { // where is everybody?
+			out, _ := exec.Command("sample", fmt.Sprint(os.Getpid()), "1", "-mayDie").CombinedOutput()
+			b := make([]byte, 1<<16)
+			t.Fatalf("no window\n%.9000s\n%s", out, b[:runtime.Stack(b, true)])
+		}
 	}
 	w := theWindow
 	n := 0
@@ -227,6 +247,9 @@ func TestMacLive(t *testing.T) {
 		f    string
 		wait time.Duration
 	}{{"foto2.heic", 2}, {"foto3.pdf", 2}, {"film.mp4", 5}, {"note.txt", 3}} {
+		if x.f == "film.mp4" && noMpv != nil {
+			continue
+		}
 		open(x.f)
 		key(36, "\r", 0)
 		time.Sleep(x.wait * time.Second)
@@ -259,10 +282,12 @@ func TestMacLive(t *testing.T) {
 		key(53, "\x1b", 0)
 		time.Sleep(500 * time.Millisecond)
 	}
-	open("brano.mp3")
-	key(36, "\r", 0)
-	time.Sleep(4 * time.Second)
-	shot("musica")
+	if noMpv == nil {
+		open("brano.mp3")
+		key(36, "\r", 0)
+		time.Sleep(4 * time.Second)
+		shot("musica")
+	}
 	key(118, "\uf707", 0) // F4
 	time.Sleep(3 * time.Second)
 	shot("terminale")

@@ -24,7 +24,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet . && ./packaging/macos/build.sh
-      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q mpv ffmpeg
+      - if: matrix.os == 'macos-latest' # on the others Homebrew builds from source
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q mpv ffmpeg
       - name: Test
         run: |
           set -o pipefail; mkdir -p shots
@@ -33,8 +34,15 @@ jobs:
         if: always()
         run: |
           hdiutil attach -quiet release/*.dmg && cp -R /Volumes/verso*/verso.app /Applications/
-          open -a verso "$HOME" && sleep 5 && screencapture -x shots/app.png
+          open -a /Applications/verso.app "$HOME" && sleep 5 && screencapture -x shots/app.png
           pgrep -lf /Applications/verso.app; osascript -e 'quit app "verso"' || true; sleep 1; ! pgrep -f /Applications/verso.app
+      - name: Pictures, readable from the log
+        if: always()
+        run: |
+          cd shots; for f in *.png; do
+            sips -s format jpeg -s formatOptions 45 --resampleWidth 1000 "$f" --out s.jpg >/dev/null
+            echo "@@ $f"; base64 -i s.jpg | fold -w 8000; echo "@@ end"
+          done; rm -f s.jpg
       - uses: actions/upload-artifact@v4
         if: always()
         with:
