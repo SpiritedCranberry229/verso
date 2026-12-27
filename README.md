@@ -6,7 +6,7 @@
 
 **The Linux file manager where every file has a back.**
 
-[Download](https://github.com/SpiritedCranberry229/verso/releases/latest) &nbsp;&nbsp; [Install](#install) &nbsp;&nbsp; [What opens inside](#what-opens-inside) &nbsp;&nbsp; [Keys](#keys-and-mouse) &nbsp;&nbsp; [Build it](#build-it-yourself)
+[Website](https://spiritedcranberry229.github.io/verso/) &nbsp;&nbsp; [Download](https://github.com/SpiritedCranberry229/verso/releases/latest) &nbsp;&nbsp; [Install](#install) &nbsp;&nbsp; [What opens inside](#what-opens-inside) &nbsp;&nbsp; [Keys](#keys-and-mouse) &nbsp;&nbsp; [Build it](#build-it-yourself)
 
 ![Turning over a picture, then opening a folder](docs/flip.gif)
 
