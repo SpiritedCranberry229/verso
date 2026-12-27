@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>verso, the Linux file manager where every file has a back</title>
+<meta name="description" content="A file manager for Linux. Turn a file over to see its details. Music, videos, text and PDF open in the same window. One 9 MB program, free and open source.">
+<meta property="og:title" content="verso: every file has a back">
+<meta property="og:description" content="A file manager for Linux, in one 9 MB program. Free and open source.">
+<meta property="og:image" content="https://spiritedcranberry229.github.io/verso/site/share.png">
+<meta property="og:url" content="https://spiritedcranberry229.github.io/verso/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#171d2e">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="site/jetbrains-mono-regular.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:JBM;src:url(site/jetbrains-mono-regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:JBM;src:url(site/jetbrains-mono-bold.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{--bg:#171d2e;--panel:#1d2539;--hover:#2b3552;--line:#3a4668;--fg:#e6e9f2;--dim:#93a0c2;--accent:#7cc0ff;--on:#171d2e;--fold:#e8b65a;--paper:#f3efe4;--ink:#2a3350;--red:#f0616d;--green:#2f8a5a}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:400 16px/1.65 JBM,ui-monospace,Menlo,Consolas,monospace;transition:background-color .35s,color .35s}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+a{color:var(--accent);text-underline-offset:.2em}
+h1,h2,h3{line-height:1.15;margin:0;text-wrap:balance;letter-spacing:-.02em}
+h2{font-size:clamp(1.6rem,3.6vw,2.3rem)}
+p{margin:0;max-width:66ch}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+img{display:block;max-width:100%}
+code{font:inherit}
+
+.top{display:flex;align-items:center;gap:12px;padding-block:20px}
+.top img{width:36px;height:36px;image-rendering:pixelated}
+.top strong{font-size:1.15rem;margin-right:auto}
+.top a{color:var(--fg);text-decoration:none;padding:6px 10px}
+.top a:hover{background:var(--hover)}
+
+.hero{padding-block:clamp(28px,6vw,64px) clamp(56px,9vw,104px)}
+.hero h1{font-size:clamp(2.5rem,8.4vw,5.6rem);letter-spacing:-.05em}
+.hero .lead{margin-top:20px;font-size:1.1rem;color:var(--dim)}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px;align-items:center}
+.btn{display:inline-block;border:0;background:var(--hover);color:var(--fg);padding:10px 18px;text-decoration:none}
+.btn.main{background:var(--accent);color:var(--on);font-weight:700}
+.btn:hover{filter:brightness(1.1)}
+
+/* the postcard */
+.stage{margin-top:40px;perspective:2400px}
+.leaf{display:grid;transform-style:preserve-3d;transition:transform .85s cubic-bezier(.45,.05,.2,1)}
+.leaf.over{transform:rotateY(180deg)}
+.face{grid-area:1/1;backface-visibility:hidden;-webkit-backface-visibility:hidden;min-width:0;box-shadow:14px 14px 0 rgb(0 0 0/.28)}
+.front{background:var(--panel)}
+.front img{width:100%;height:100%;object-fit:cover;object-position:0 0}
+.back{transform:rotateY(180deg);padding:14px;background:repeating-linear-gradient(135deg,var(--red) 0 22px,var(--paper) 22px 44px,var(--accent) 44px 66px,var(--paper) 66px 88px)}
+.card{height:100%;background:var(--paper);color:var(--ink);padding:clamp(20px,4vw,48px);display:grid;grid-template-columns:1fr auto;gap:28px 40px;align-content:space-between}
+.card h2{font-size:1.5rem}
+.card .kind{opacity:.72}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 28px;margin:22px 0 0}
+.facts dt{opacity:.72}.facts dd{margin:0}
+.post{position:relative;width:190px;height:180px;justify-self:end}
+.stamp{position:absolute;right:0;top:0;width:128px;height:148px;display:grid;place-items:center;background:
+ radial-gradient(circle at 0 50%,var(--paper) 4px,transparent 4.5px) 0 0/8px 16px repeat-y,
+ radial-gradient(circle at 100% 50%,var(--paper) 4px,transparent 4.5px) 100% 0/8px 16px repeat-y,
+ radial-gradient(circle at 50% 0,var(--paper) 4px,transparent 4.5px) 0 0/16px 8px repeat-x,
+ radial-gradient(circle at 50% 100%,var(--paper) 4px,transparent 4.5px) 0 100%/16px 8px repeat-x,#cfe3d2}
+.stamp img{width:88px;height:88px;image-rendering:pixelated}
+.mark{position:absolute;left:0;bottom:0;width:112px;height:112px;border:5px solid var(--red);border-radius:50%;color:#b8323f;display:grid;place-content:center;text-align:center;font-weight:700;line-height:1.3;transform:rotate(-9deg);font-size:.9rem;mix-blend-mode:multiply}
+.who{grid-column:1/-1;border-collapse:collapse;border-top:1px solid color-mix(in srgb,var(--ink) 30%,transparent);width:100%}
+.who th,.who td{text-align:left;font-weight:400;padding:6px 12px 0 0}
+.who thead th{opacity:.72;padding-top:18px}
+.who td{color:var(--green)}
+.turn{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:30px}
+.turn span{color:var(--dim)}
+kbd{font:inherit;background:var(--hover);color:var(--fg);padding:2px 9px;box-shadow:0 3px 0 var(--line)}
+
+section{padding-block:clamp(48px,8vw,92px)}
+.alt{background:var(--panel);transition:background-color .35s}
+.sub{margin-top:14px;color:var(--dim)}
+
+/* the window with tabs */
+.win{margin-top:34px;background:var(--bg);box-shadow:0 0 0 1px var(--line)}
+.tabs{display:flex;overflow-x:auto;background:var(--hover);scrollbar-width:thin}
+.tabs button{border:0;background:none;padding:10px 20px;color:var(--dim);white-space:nowrap}
+.tabs button:hover{color:var(--fg)}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--fg);font-weight:700;box-shadow:inset 0 3px 0 var(--accent)}
+.tabs :focus-visible{outline-offset:-4px}
+.pane[hidden]{display:none}
+.pane img{width:100%;height:auto;aspect-ratio:1620/1046;object-fit:cover;object-position:0 0}
+.pane p{padding:18px 20px 20px;max-width:none}
+
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:44px clamp(32px,6vw,80px);margin-top:36px}
+.two h3{font-size:1.1rem;margin-bottom:8px}
+.two p{color:var(--dim)}
+
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:12px;margin-top:32px}
+.sw button{border:0;padding:0;text-align:left;box-shadow:0 0 0 1px var(--line)}
+.sw button[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}
+.sw i{display:flex;height:46px}
+.sw i b{flex:1}
+.sw span{display:block;padding:9px 12px}
+
+.cmd{padding:22px 20px 24px}
+.cmd pre{margin:0 0 14px;padding:14px 16px;background:var(--panel);overflow-x:auto;font:inherit;font-size:.92rem}
+.cmd .btn{padding:8px 16px}
+.note{color:var(--dim);margin-top:18px}
+
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px 48px;margin:32px 0 0}
+.keys div{display:flex;gap:16px;align-items:baseline}
+.keys dt{min-width:88px}.keys dd{margin:0}
+
+footer{padding-block:40px 56px;color:var(--dim)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:10px 32px;justify-content:space-between}
+
+@media(max-width:720px){
+ .top .opt{display:none}
+ .front img{object-position:0 0}
+ .card{grid-template-columns:1fr;font-size:.88rem}
+ .post{justify-self:start;order:-1}
+ .stamp{right:auto;left:62px}
+ .facts{grid-template-columns:1fr;gap:0}.facts dd{margin-bottom:8px}
+ .who th,.who td{padding-right:6px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="wrap top">
+ <img src="icon.png" alt="" width="36" height="36"><strong>verso</strong>
+ <a class="opt" href="#inside">Inside</a><a class="opt" href="#colours">Colours</a><a href="#install">Install</a><a href="https://github.com/SpiritedCranberry229/verso">GitHub</a>
+</header>
+
+<main>
+<div class="wrap hero">
+ <h1>Every file has a back.</h1>
+ <p class="lead">verso is a file manager for Linux. Turn a file over and read its dates, permissions, tags and notes. Turn it again and look inside.</p>
+ <div class="acts"><a class="btn main" href="#install">Install verso</a><a class="btn" href="https://github.com/SpiritedCranberry229/verso/releases/latest">Download a package</a></div>
+ <div class="turn"><button class="btn" id="turn" type="button" aria-pressed="false" aria-controls="leaf">Turn this page over</button><span>In verso you press <kbd>Tab</kbd></span></div>
+ <div class="stage"><div class="leaf" id="leaf">
+  <div class="face front" id="front"><img src="site/window.webp" width="1620" height="1048" alt="The verso window: pixel folders with a drawing on each, a sidebar with places and tags, and a music player with a visualizer at the bottom."></div>
+  <div class="face back" id="back" inert><div class="card">
+   <div><h2>verso</h2><span class="kind">File manager</span>
+    <dl class="facts"><dt>Location</dt><dd>Linux, any distribution</dd><dt>Size</dt><dd>9 MB, one program</dd><dt>Needs</dt><dd>no GTK, no Qt, no Electron</dd><dt>Languages</dt><dd>English, Italian</dd><dt>Sends home</dt><dd>nothing: no account, no telemetry</dd><dt>Note</dt><dd>An idea by SpiritedCranberry229</dd></dl></div>
+   <div class="post" aria-hidden="true"><div class="stamp"><img src="icon.png" alt=""></div><div class="mark">DEC<br>2.1<br>2026</div></div>
+   <table class="who"><thead><tr><th scope="col">Who can…</th><th scope="col">use</th><th scope="col">change</th><th scope="col">share</th></tr></thead>
+   <tbody><tr><th scope="row">You</th><td>■ yes</td><td>■ yes</td><td>■ yes</td></tr><tr><th scope="row">Everyone else</th><td>■ yes</td><td>■ yes</td><td>■ yes</td></tr></tbody></table>
+  </div></div>
+ </div></div>
+</div>
+
+<section class="alt" id="inside"><div class="wrap">
+ <h2>Open things without leaving the folder</h2>
+ <p class="sub">Music, videos, text, pictures, PDF files and a terminal open in tabs of the same window.</p>
+ <div class="win">
+  <div class="tabs" role="tablist" aria-label="What opens inside verso">
+   <button role="tab" id="t1" aria-controls="p1" aria-selected="true">Details</button><button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">Video</button><button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">Text</button><button role="tab" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1">Icons</button><button role="tab" id="t5" aria-controls="p5" aria-selected="false" tabindex="-1">Advanced</button>
+  </div>
+  <div class="pane" role="tabpanel" id="p1" aria-labelledby="t1"><img src="site/card.webp" width="1620" height="1046" loading="lazy" alt="The back of a picture: a postcard with a stamp, a postmark, dates, a note and permissions."><p>The stamp is the file, the postmark is the day it last changed. Tick a box to change a permission, write a note, pick a colour tag.</p></div>
+  <div class="pane" role="tabpanel" id="p2" aria-labelledby="t2" hidden><img src="site/video.webp" width="1620" height="1046" loading="lazy" alt="A video playing in a tab, with timeline, speed and volume."><p>mpv plays the video, verso gives it a tab: speed, chapters, subtitles, full screen. Long videos resume where you left off.</p></div>
+  <div class="pane" role="tabpanel" id="p3" aria-labelledby="t3" hidden><img src="site/text.webp" width="1620" height="1046" loading="lazy" alt="A Go source file open in the editor, with buttons to save and close."><p>Text opens in vim, with buttons to save and close. If you do not know vim, turn on Easy vim and just type.</p></div>
+  <div class="pane" role="tabpanel" id="p4" aria-labelledby="t4" hidden><img src="site/icons.webp" width="1620" height="1048" loading="lazy" alt="Choosing a pixel drawing for a folder called Recipes."><p>Give any file or folder a drawing and a colour of its own. Icons go from 16 to 64 dots per side.</p></div>
+  <div class="pane" role="tabpanel" id="p5" aria-labelledby="t5" hidden><img src="site/advanced.webp" width="1620" height="1046" loading="lazy" alt="Advanced mode: a list of files with sizes and dates, and a panel with details."><p>One switch turns the large icons into lists, two panes, git status, a disk map, duplicates and vim-style keys.</p></div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>Why another file manager, in 2027</h2>
+ <div class="two">
+  <div><h3>A file is something you can pick up</h3><p>For thirty years the interesting part has been in some other window. In verso it is on the other side of the file.</p></div>
+  <div><h3>It uses what Linux already does well</h3><p>mpv, vim, Audacious and Poppler do what they are best at. verso gives them one place to work.</p></div>
+  <div><h3>It forgives</h3><p>Moves, trash and permissions can be undone. What gets replaced goes to the trash.</p></div>
+  <div><h3>It goes where you go</h3><p>Fonts and icons are inside the program, so it looks the same on every distribution and every desktop.</p></div>
+ </div>
+</div></section>
+
+<section class="alt" id="colours"><div class="wrap">
+ <h2>Nine themes. Try them on this page</h2>
+ <p class="sub">They are the ones in the program, with the same colours.</p>
+ <div class="sw" id="sw"></div>
+</div></section>
+
+<section id="install"><div class="wrap">
+ <h2>Install verso 2.1</h2>
+ <p class="sub">For x86_64 and ARM64. The commands choose the right one for your computer.</p>
+ <div class="win">
+  <div class="tabs" role="tablist" aria-label="Your distribution">
+   <button role="tab" id="d1" aria-controls="i1" aria-selected="true">Debian, Ubuntu, Mint</button><button role="tab" id="d2" aria-controls="i2" aria-selected="false" tabindex="-1">Fedora</button><button role="tab" id="d3" aria-controls="i3" aria-selected="false" tabindex="-1">openSUSE</button><button role="tab" id="d4" aria-controls="i4" aria-selected="false" tabindex="-1">Arch</button><button role="tab" id="d5" aria-controls="i5" aria-selected="false" tabindex="-1">Any other</button>
+  </div>
+  <div class="cmd pane" role="tabpanel" id="i1" aria-labelledby="d1"><pre tabindex="0"><code>curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso_2.1.0_$(dpkg --print-architecture).deb"
+sudo apt install ./verso_2.1.0_*.deb</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i2" aria-labelledby="d2" hidden><pre tabindex="0"><code>sudo dnf install "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1.$(uname -m).rpm"</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i3" aria-labelledby="d3" hidden><pre tabindex="0"><code>sudo zypper install --allow-unsigned-rpm "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1.$(uname -m).rpm"</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i4" aria-labelledby="d4" hidden><pre tabindex="0"><code>curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1-$(uname -m).pkg.tar.zst"
+sudo pacman -U verso-2.1.0-1-*.pkg.tar.zst</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i5" aria-labelledby="d5" hidden><pre tabindex="0"><code>git clone --depth 1 https://github.com/SpiritedCranberry229/verso
+./verso/install.sh</code></pre><button class="btn copy" type="button">Copy commands</button><p class="note" style="padding:0">Installs into ~/.local without sudo, and tells you which helper programs are missing.</p></div>
+ </div>
+ <p class="note">On Wayland it runs through XWayland, which the main desktops already have.</p>
+ <dl class="keys">
+  <div><dt><kbd>Tab</kbd></dt><dd>turn the file over</dd></div><div><dt><kbd>Space</kbd></dt><dd>preview</dd></div>
+  <div><dt><kbd>/</kbd></dt><dd>every command, with suggestions</dd></div><div><dt><kbd>Ctrl+F</kbd></dt><dd>find in this folder and below</dd></div>
+  <div><dt><kbd>Ctrl+Z</kbd></dt><dd>undo</dd></div><div><dt><kbd>F4</kbd></dt><dd>terminal here</dd></div>
+ </dl>
+</div></section>
+</main>
+
+<footer class="alt"><div class="wrap"><span>Idea and project by <a href="https://github.com/SpiritedCranberry229">SpiritedCranberry229</a></span><span><a href="https://github.com/SpiritedCranberry229/verso/blob/main/LICENSE">Apache License 2.0</a></span><span><a href="https://github.com/SpiritedCranberry229/verso/issues">Report a problem</a></span></div></footer>
+
+<script>
+const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
+const turn=$('#turn'),leaf=$('#leaf');
+function flip(){const o=leaf.classList.toggle('over');turn.setAttribute('aria-pressed',o);turn.textContent=o?'Turn it back':'Turn this page over';$('#front').inert=o;$('#back').inert=!o}
+turn.onclick=flip;leaf.onclick=()=>{if(!String(getSelection()))flip()};leaf.style.cursor='pointer';
+$$('[role=tablist]').forEach(l=>{const t=$$('[role=tab]',l);
+ const pick=b=>t.forEach(x=>{const on=x===b;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$('#'+x.getAttribute('aria-controls')).hidden=!on});
+ t.forEach((b,i)=>{b.onclick=()=>pick(b);b.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){const n=t[(i+d+t.length)%t.length];pick(n);n.focus();e.preventDefault()}}})});
+$$('.copy').forEach(b=>b.onclick=async()=>{const c=$('code',b.parentNode);try{await navigator.clipboard.writeText(c.textContent);b.textContent='Copied'}catch{getSelection().selectAllChildren(c);b.textContent='Selected: press Ctrl+C'}setTimeout(()=>b.textContent='Copy commands',2000)});
+// name, then bg panel hover line fg dim accent folder paper ink red green yellow violet orange, as in theme.go
+const themes=`Ink 171d2e 1d2539 2b3552 3a4668 e6e9f2 93a0c2 7cc0ff e8b65a f3efe4 2a3350 f0616d 7fd1a0
+Paper f7f8fa ebeef3 d9e0ec c0c9d8 1f2738 5f6b84 1c62c4 e0a63c ffffff 33405e c9303e 23804a
+Breeze 1b1e20 232629 31363b 4d5257 fcfcfc a1a9b1 3daee9 3daee9 eff0f1 232629 da4453 27ae60
+Nord 2e3440 353c4a 434c5e 4c566a eceff4 a3aec2 88c0d0 81a1c1 e5e9f0 2e3440 d0717b a3be8c
+Gruvbox 282828 32302f 45403d 5a524c ebdbb2 a89984 83a598 d79921 fbf1c7 3c3836 fb4934 b8bb26
+Catppuccin 1e1e2e 252536 363a4f 45475a cdd6f4 9399b2 89b4fa f9c784 f5e0dc 313244 f38ba8 a6e3a1
+Dracula 282a36 2f3241 44475a 565b78 f8f8f2 9aa5ce bd93f9 8be9fd f8f8f2 343746 ff5555 50fa7b
+Tokyo_Night 1a1b26 20222f 2f3549 3b4261 c0caf5 8089b3 7aa2f7 e0af68 d5daf0 24283b f7768e 9ece6a
+Phosphor 07130c 0b1c12 14351f 1f5231 8dfcae 4fae6c c6ffd6 46d873 b9f7cb 0b2a16 ffb454 7dffa1`.split('\n').map(l=>l.split(' '));
+const names=['bg','panel','hover','line','fg','dim','accent','fold','paper','ink','red'],root=document.documentElement.style;
+themes.forEach((t,k)=>{const c=t.slice(1).map(x=>'#'+x),b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',k===0);b.style.background=c[1];b.style.color=c[4];
+ b.innerHTML='<i aria-hidden="true">'+[0,2,6,7,10,11].map(i=>`<b style="background:${c[i]}"></b>`).join('')+'</i><span>'+t[0].replace('_',' ')+'</span>';
+ b.onclick=()=>{names.forEach((n,i)=>root.setProperty('--'+n,c[i]));root.setProperty('--on',k===1?'#ffffff':c[0]);$('meta[name=theme-color]').content=c[0];$$('#sw button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#front img').src='site/'+(k===1?'light':'window')+'.webp'};
+ $('#sw').append(b)});
+</script>
+</body>
+</html>
