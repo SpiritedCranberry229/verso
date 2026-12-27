@@ -20,6 +20,7 @@ It runs on x86_64 and ARM64, whatever the distribution or desktop, in English an
 
 ## Contents
 
+- [Why verso in 2027](#why-verso-in-2027)
 - [Install](#install): [Debian and Ubuntu](#debian-ubuntu-mint), [Fedora and openSUSE](#fedora-opensuse), [Arch](#arch), [any other distribution](#any-other-distribution)
 - [A quick tour](#a-quick-tour)
 - [What opens inside](#what-opens-inside)
@@ -31,6 +32,18 @@ It runs on x86_64 and ARM64, whatever the distribution or desktop, in English an
 - [Questions](#questions)
 - [Build it yourself](#build-it-yourself)
 - [Licence](#licence)
+
+## Why verso in 2027
+
+File managers have looked the same for thirty years: a grid of icons, and everything interesting happens in some other window. verso starts from a different idea: a file is an object you can pick up, turn over and look into.
+
+- **What you want to know is on the back.** No properties dialog with five tabs: one key, one card, with dates, permissions, tags, notes and checksum.
+- **You stay where you are.** Listen to an album, watch a video, read a PDF, fix a text, open a terminal: all in tabs of the same window, next to your folders.
+- **One file, any distribution.** The program is a single binary of about 9 MB, with fonts and icons inside. No GTK, no Qt, no Electron, no desktop to install with it.
+- **It grows with you.** Large icons and buttons for those who want to click; two panes, git status, disk map, duplicates and vim-style keys for those who live on the keyboard.
+- **It works with the programs Linux already does well.** mpv, vim, Audacious and Poppler do what they are best at, inside verso.
+- **It forgives.** Moves, trash and permissions can be undone, and what gets replaced goes to the trash.
+- **It is yours.** No account, no cloud, no telemetry. The code is open, and small enough to read.
 
 ## Install
 
