@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -92,14 +91,7 @@ func (a *App) playVideo(path string) {
 // needMPV says what is missing and waits: another program opened by itself would cover the message.
 func (a *App) needMPV(path string) {
 	b := []Btn{{T("Close"), nil, false}, {T("Open elsewhere"), func() { a.openSystem(path) }, false}}
-	lines := []string{T("They play inside verso through a free program, mpv."), howToGet("mpv")}
-	if getMPV != "" {
-		lines = []string{lines[0], T("To install it, write this in the terminal:"), "", getMPV}
-		if _, err := exec.LookPath("brew"); err != nil {
-			lines = append(lines, "", T("It needs Homebrew first: see brew.sh"))
-		}
-		b = append([]Btn{{T("Copy the command"), func() { a.copyText(getMPV) }, false}}, b...)
-	}
+	lines := []string{T("They play inside verso through a free program, mpv."), T("Install it with your package manager, then open the file again.")}
 	a.push(&Ask{title: T("Music and videos need mpv"), lines: lines, btns: b})
 }
 

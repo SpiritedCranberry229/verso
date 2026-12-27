@@ -5,21 +5,7 @@ on: workflow_dispatch
 permissions:
   contents: write
 jobs:
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - run: ./packaging/macos/build.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dmg
-          path: release/*.dmg
-          retention-days: 1
   linux:
-    needs: macos
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,10 +13,6 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet . && go test -count=1 .
-      - uses: actions/download-artifact@v4
-        with:
-          name: dmg
-          path: release
       - run: ./build.sh release
       - name: Publish
         env:

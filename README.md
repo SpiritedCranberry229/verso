@@ -4,7 +4,7 @@
 
 # verso
 
-**The file manager where every file has a back.**
+**The Linux file manager where every file has a back.**
 
 [Download](https://github.com/SpiritedCranberry229/verso/releases/latest) &nbsp;&nbsp; [Install](#install) &nbsp;&nbsp; [What opens inside](#what-opens-inside) &nbsp;&nbsp; [Keys](#keys-and-mouse) &nbsp;&nbsp; [Build it](#build-it-yourself)
 
@@ -14,13 +14,13 @@
 
 Select a file and press **Tab**: it turns over like a postcard. On the back are its location, size, dates, permissions, tags and your notes. Press Tab again and you see the front, with a preview of what is inside.
 
-verso is a complete file manager in a single program of about 9 MB, with its own pixel icons, fonts and animations. Videos, music, text, pictures and PDF files open in its window, without jumping from one application to another.
+verso is a complete file manager for the Linux desktop, in a single program of about 9 MB, with its own pixel icons, fonts and animations. Videos, music, text, pictures and PDF files open in its window, without jumping from one application to another.
 
-It runs on **Linux** (x86_64 and ARM64) and **macOS 13 or later** (Apple silicon and Intel), in English and Italian.
+It runs on x86_64 and ARM64, whatever the distribution or desktop, in English and Italian. It is free and open source.
 
 ## Contents
 
-- [Install](#install): [Debian and Ubuntu](#debian-ubuntu-mint), [Fedora and openSUSE](#fedora-opensuse), [Arch](#arch), [macOS](#macos), [any Linux](#any-linux-without-sudo)
+- [Install](#install): [Debian and Ubuntu](#debian-ubuntu-mint), [Fedora and openSUSE](#fedora-opensuse), [Arch](#arch), [any other distribution](#any-other-distribution)
 - [A quick tour](#a-quick-tour)
 - [What opens inside](#what-opens-inside)
 - [Basic and advanced](#basic-and-advanced)
@@ -36,24 +36,17 @@ It runs on **Linux** (x86_64 and ARM64) and **macOS 13 or later** (Apple silicon
 
 Every file is on the [latest release](https://github.com/SpiritedCranberry229/verso/releases/latest) page. Download the one for your system, or copy the commands below.
 
-The repository is private: from the browser, sign in to GitHub first. The commands need [GitHub CLI](https://cli.github.com), signed in once on each machine:
-
-```bash
-gh auth login
-```
-
 | System | File |
 |---|---|
 | Debian, Ubuntu, Mint | `verso_…_amd64.deb`, or `arm64` for ARM |
 | Fedora, openSUSE | `verso-….x86_64.rpm`, or `aarch64` |
 | Arch, Manjaro | `verso-…-x86_64.pkg.tar.zst`, or `aarch64` |
 | Other Linux distributions | `verso-…-linux-amd64.tar.gz`, or `arm64` |
-| macOS | `verso-…-macos.dmg`, the same for every Mac |
 
 ### Debian, Ubuntu, Mint
 
 ```bash
-gh release download v2.1.0 -R SpiritedCranberry229/verso -p "*_$(dpkg --print-architecture).deb"
+curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso_2.1.0_$(dpkg --print-architecture).deb"
 ```
 
 ```bash
@@ -63,11 +56,7 @@ sudo apt install ./verso_2.1.0_*.deb
 ### Fedora, openSUSE
 
 ```bash
-gh release download v2.1.0 -R SpiritedCranberry229/verso -p "*.$(uname -m).rpm"
-```
-
-```bash
-sudo dnf install ./verso-2.1.0-1.*.rpm
+sudo dnf install "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1.$(uname -m).rpm"
 ```
 
 On openSUSE, use `zypper install --allow-unsigned-rpm` in place of `dnf install`.
@@ -75,30 +64,19 @@ On openSUSE, use `zypper install --allow-unsigned-rpm` in place of `dnf install`
 ### Arch
 
 ```bash
-gh release download v2.1.0 -R SpiritedCranberry229/verso -p "*-$(uname -m).pkg.tar.zst"
+curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1-$(uname -m).pkg.tar.zst"
 ```
 
 ```bash
 sudo pacman -U verso-2.1.0-1-*.pkg.tar.zst
 ```
 
-### macOS
+### Any other distribution
 
-1. Download the `.dmg`, open it and drag verso onto Applications.
-2. Install the programs that play videos and music, with [Homebrew](https://brew.sh):
-
-   ```bash
-   brew install mpv ffmpeg librsvg
-   ```
-
-3. Open verso. It is not signed with an Apple certificate, so macOS stops it the first time: go to *System Settings, Privacy & Security* and press **Open Anyway**.
-
-### Any Linux, without sudo
-
-Everything goes into `~/.local`, menu entry included.
+No `sudo` needed: everything goes into `~/.local`, menu entry included.
 
 ```bash
-gh repo clone SpiritedCranberry229/verso && ./verso/install.sh
+git clone --depth 1 https://github.com/SpiritedCranberry229/verso && ./verso/install.sh
 ```
 
 The script tells you which of the programs verso works with are missing. The packages above install them for you.
@@ -109,7 +87,7 @@ The script tells you which of the programs verso works with are missing. The pac
 
 ![The back of a picture, with stamp, postmark, dates, note and permissions](docs/card.png)
 
-The stamp is the file itself and the postmark is the day it last changed. Permissions are boxes you can tick. You can write a note, give the file a colour tag, copy its path or compute its checksum. Tags and notes stay with the file: on Linux, Dolphin sees them too.
+The stamp is the file itself and the postmark is the day it last changed. Permissions are boxes you can tick. You can write a note, give the file a colour tag, copy its path or compute its checksum. Tags and notes stay with the file: Dolphin, the KDE file manager, sees them too.
 
 ### Music while you work
 
@@ -131,17 +109,17 @@ Text files open in vim, with buttons to save and close. If vim is not for you, t
 
 ## What opens inside
 
-| Files | Linux | macOS | What you get |
-|---|---|---|---|
-| Videos | [mpv](https://mpv.io) | mpv | timeline, speed, chapters, subtitles, frame saving |
-| Music | [Audacious](https://audacious-media-player.org), or mpv | mpv | the player at the bottom of the window |
-| Text and code | [vim](https://www.vim.org) | vim | a tab with buttons to save and close |
-| Pictures | verso | verso | zoom, rotation, slide show |
-| PDF | [Poppler](https://poppler.freedesktop.org) | macOS itself | pages, zoom |
-| Archives | verso, `7z`, `bsdtar` | the same | browse them like folders, extract, create |
-| Terminal (`F4`) | your shell | your shell | a tab in the current folder |
+| Files | Through | What you get |
+|---|---|---|
+| Videos | [mpv](https://mpv.io) | timeline, speed, chapters, subtitles, frame saving |
+| Music | [Audacious](https://audacious-media-player.org), or mpv | the player at the bottom of the window |
+| Text and code | [vim](https://www.vim.org) | a tab with buttons to save and close |
+| Pictures | verso | zoom, rotation, slide show |
+| PDF | [Poppler](https://poppler.freedesktop.org) | pages, zoom |
+| Archives | verso, `7z`, `bsdtar` | browse them like folders, extract, create |
+| Terminal (`F4`) | your shell | a tab in the current folder |
 
-These programs are separate and keep their own licences. verso also uses, when present: `ffmpeg` for video thumbnails, covers and the visualizer, `rsvg-convert` for SVG, `xz`, `zstd`, `git`, and on Linux `fc-match` for alphabets and emoji missing from the built-in font and `udisksctl` for USB sticks.
+These programs are separate and keep their own licences. verso also uses, when present: `ffmpeg` for video thumbnails, covers and the visualizer, `rsvg-convert` for SVG, `xz`, `zstd`, `git`, `fc-match` for alphabets and emoji missing from the built-in font and `udisksctl` for USB sticks.
 
 To open something elsewhere, right-click it and choose **Open with…**, once or always.
 
@@ -216,8 +194,6 @@ You do not need to remember any of these: press `/` and every command appears, w
 
 Files can be dragged from and to other applications. Those inside an archive must be extracted first.
 
-**On a Mac**, shortcuts use `Cmd` in place of `Ctrl`, and `Option` copies while dragging. `Cmd+Backspace` moves to the trash, `Cmd+↑` goes to the parent folder.
-
 ## Your files are safe
 
 - What gets replaced goes to the trash.
@@ -229,9 +205,7 @@ Files can be dragged from and to other applications. Those inside an archive mus
 
 **Does it work on Wayland?** Yes, through XWayland, which the main desktops already have.
 
-**Why is the trash empty on macOS?** macOS shows it only to programs you trust. Allow verso in *System Settings, Privacy & Security, Full Disk Access*. Moving files to the trash works anyway.
-
-**A video or a song does not play.** Check that mpv is installed. On Linux, music plays through mpv when Audacious is missing or cannot reach the sound card.
+**A video or a song does not play.** Check that mpv is installed. Music plays through mpv when Audacious is missing or cannot reach the sound card.
 
 **How do I update?** Install the new package over the old one: your settings stay. If you used `install.sh`, run this in the `verso` folder:
 
@@ -239,7 +213,7 @@ Files can be dragged from and to other applications. Those inside an archive mus
 git pull && ./install.sh
 ```
 
-**How do I start it from a terminal?** `verso`, or `verso ~/Pictures` to open a folder. This is for Linux; on a Mac use `open -a verso ~/Pictures`.
+**How do I start it from a terminal?** `verso`, or `verso ~/Pictures` to open a folder.
 
 ## Build it yourself
 
@@ -249,9 +223,9 @@ You need [Go](https://go.dev) at the version in `go.mod`, and no C compiler.
 go test ./... && ./build.sh
 ```
 
-`build.sh` puts the Linux programs in `dist/`. `./build.sh release` also makes the packages, in `release/`. On a Mac, `packaging/macos/build.sh` makes the disk image. The *Publish release* workflow, on the Actions page, does all of this and publishes the result.
+`build.sh` puts the programs in `dist/`. `./build.sh release` also makes the packages, in `release/`. The *Publish release* workflow, on the Actions page, does all of this and publishes the result.
 
-verso draws every pixel of its window: a grid of cells becomes an image, which goes to X11 on Linux and to Cocoa on macOS.
+verso draws every pixel of its window: a grid of cells becomes an image, which goes to the screen through X11.
 
 | Where | What |
 |---|---|
@@ -260,7 +234,7 @@ verso draws every pixel of its window: a grid of cells becomes an image, which g
 | `pixel.go`, `icons.go` | the icons |
 | `fsmodel.go`, `ops.go`, `archive.go` | files, copies, archives |
 | `video.go`, `music.go`, `terminal.go`, `viewer.go` | what opens inside |
-| `*_linux.go`, `*_darwin.go` | what differs between the two systems |
+| `window_linux.go`, `dnd_linux.go`, `sys_linux.go` | window, drag and drop, desktop |
 | `lang_it.go` | the Italian translation |
 
 ## Licence
