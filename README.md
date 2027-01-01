@@ -59,17 +59,17 @@ Every file is on the [latest release](https://github.com/SpiritedCranberry229/ve
 ### Debian, Ubuntu, Mint
 
 ```bash
-curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso_2.1.0_$(dpkg --print-architecture).deb"
+curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.2.0/verso_2.2.0_$(dpkg --print-architecture).deb"
 ```
 
 ```bash
-sudo apt install ./verso_2.1.0_*.deb
+sudo apt install ./verso_2.2.0_*.deb
 ```
 
 ### Fedora, openSUSE
 
 ```bash
-sudo dnf install "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1.$(uname -m).rpm"
+sudo dnf install "https://github.com/SpiritedCranberry229/verso/releases/download/v2.2.0/verso-2.2.0-1.$(uname -m).rpm"
 ```
 
 On openSUSE, use `zypper install --allow-unsigned-rpm` in place of `dnf install`.
@@ -77,11 +77,11 @@ On openSUSE, use `zypper install --allow-unsigned-rpm` in place of `dnf install`
 ### Arch
 
 ```bash
-curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1-$(uname -m).pkg.tar.zst"
+curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.2.0/verso-2.2.0-1-$(uname -m).pkg.tar.zst"
 ```
 
 ```bash
-sudo pacman -U verso-2.1.0-1-*.pkg.tar.zst
+sudo pacman -U verso-2.2.0-1-*.pkg.tar.zst
 ```
 
 ### Any other distribution

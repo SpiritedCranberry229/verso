@@ -140,7 +140,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 32px;justify-content:space-bet
   <div class="face back" id="back" inert><div class="card">
    <div><h2>verso</h2><span class="kind">File manager</span>
     <dl class="facts"><dt>Location</dt><dd>Linux, any distribution</dd><dt>Size</dt><dd>9 MB, one program</dd><dt>Needs</dt><dd>no GTK, no Qt, no Electron</dd><dt>Languages</dt><dd>English, Italian</dd><dt>Sends home</dt><dd>nothing: no account, no telemetry</dd><dt>Note</dt><dd>An idea by SpiritedCranberry229</dd></dl></div>
-   <div class="post" aria-hidden="true"><div class="stamp"><img src="icon.png" alt=""></div><div class="mark">DEC<br>2.1<br>2026</div></div>
+   <div class="post" aria-hidden="true"><div class="stamp"><img src="icon.png" alt=""></div><div class="mark">JAN<br>2.2<br>2027</div></div>
    <table class="who"><thead><tr><th scope="col">Who can…</th><th scope="col">use</th><th scope="col">change</th><th scope="col">share</th></tr></thead>
    <tbody><tr><th scope="row">You</th><td>■ yes</td><td>■ yes</td><td>■ yes</td></tr><tr><th scope="row">Everyone else</th><td>■ yes</td><td>■ yes</td><td>■ yes</td></tr></tbody></table>
   </div></div>
@@ -179,18 +179,18 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 32px;justify-content:space-bet
 </div></section>
 
 <section id="install"><div class="wrap">
- <h2>Install verso 2.1</h2>
+ <h2>Install verso 2.2</h2>
  <p class="sub">For x86_64 and ARM64. The commands choose the right one for your computer.</p>
  <div class="win">
   <div class="tabs" role="tablist" aria-label="Your distribution">
    <button role="tab" id="d1" aria-controls="i1" aria-selected="true">Debian, Ubuntu, Mint</button><button role="tab" id="d2" aria-controls="i2" aria-selected="false" tabindex="-1">Fedora</button><button role="tab" id="d3" aria-controls="i3" aria-selected="false" tabindex="-1">openSUSE</button><button role="tab" id="d4" aria-controls="i4" aria-selected="false" tabindex="-1">Arch</button><button role="tab" id="d5" aria-controls="i5" aria-selected="false" tabindex="-1">Any other</button>
   </div>
-  <div class="cmd pane" role="tabpanel" id="i1" aria-labelledby="d1"><pre tabindex="0"><code>curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso_2.1.0_$(dpkg --print-architecture).deb"
-sudo apt install ./verso_2.1.0_*.deb</code></pre><button class="btn copy" type="button">Copy commands</button></div>
-  <div class="cmd pane" role="tabpanel" id="i2" aria-labelledby="d2" hidden><pre tabindex="0"><code>sudo dnf install "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1.$(uname -m).rpm"</code></pre><button class="btn copy" type="button">Copy commands</button></div>
-  <div class="cmd pane" role="tabpanel" id="i3" aria-labelledby="d3" hidden><pre tabindex="0"><code>sudo zypper install --allow-unsigned-rpm "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1.$(uname -m).rpm"</code></pre><button class="btn copy" type="button">Copy commands</button></div>
-  <div class="cmd pane" role="tabpanel" id="i4" aria-labelledby="d4" hidden><pre tabindex="0"><code>curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.1.0/verso-2.1.0-1-$(uname -m).pkg.tar.zst"
-sudo pacman -U verso-2.1.0-1-*.pkg.tar.zst</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i1" aria-labelledby="d1"><pre tabindex="0"><code>curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.2.0/verso_2.2.0_$(dpkg --print-architecture).deb"
+sudo apt install ./verso_2.2.0_*.deb</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i2" aria-labelledby="d2" hidden><pre tabindex="0"><code>sudo dnf install "https://github.com/SpiritedCranberry229/verso/releases/download/v2.2.0/verso-2.2.0-1.$(uname -m).rpm"</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i3" aria-labelledby="d3" hidden><pre tabindex="0"><code>sudo zypper install --allow-unsigned-rpm "https://github.com/SpiritedCranberry229/verso/releases/download/v2.2.0/verso-2.2.0-1.$(uname -m).rpm"</code></pre><button class="btn copy" type="button">Copy commands</button></div>
+  <div class="cmd pane" role="tabpanel" id="i4" aria-labelledby="d4" hidden><pre tabindex="0"><code>curl -fLO "https://github.com/SpiritedCranberry229/verso/releases/download/v2.2.0/verso-2.2.0-1-$(uname -m).pkg.tar.zst"
+sudo pacman -U verso-2.2.0-1-*.pkg.tar.zst</code></pre><button class="btn copy" type="button">Copy commands</button></div>
   <div class="cmd pane" role="tabpanel" id="i5" aria-labelledby="d5" hidden><pre tabindex="0"><code>git clone --depth 1 https://github.com/SpiritedCranberry229/verso
 ./verso/install.sh</code></pre><button class="btn copy" type="button">Copy commands</button><p class="note" style="padding:0">Installs into ~/.local without sudo, and tells you which helper programs are missing.</p></div>
  </div>
