@@ -60,10 +60,10 @@ func TestCatalogue(t *testing.T) {
 	for _, p := range eqPresets {
 		want[p.name] = true
 	}
-	for _, x := range themes {
+	for _, x := range allThemes() {
 		want[x.name] = true
 	}
-	same := regexp.MustCompile(`^(|Nord|Gruvbox|Catppuccin Mocha|Dracula|Tokyo Night|Breeze \(Plasma\)|Mar|Apr|Nov|PDF|Audio|Video|Database|[a-z]?|vim|mpv|Audacious|\W*|inside|desktop|.*\.\w+|name|size|date|type)$`)
+	same := regexp.MustCompile(`^(|Nord|Gruvbox|Catppuccin Mocha|Dracula|Tokyo Night|Dockapp|Breeze \(Plasma\)|Mar|Apr|Nov|PDF|Audio|Video|Database|[a-z]?|vim|mpv|Audacious|\W*|inside|desktop|.*\.\w+|name|size|date|type)$`)
 	for _, c := range commands {
 		want[c.desc] = true
 		if strings.ContainsAny(c.arg, "abcdefghijklmnopqrstuvwxyz") {

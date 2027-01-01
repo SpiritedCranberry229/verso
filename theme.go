@@ -29,7 +29,12 @@ var themes = []*Theme{
 }
 
 func themeBy(id string) *Theme {
-	for _, t := range themes {
+	if id == themeSystem {
+		if t := systemTheme(); t != nil {
+			return t
+		}
+	}
+	for _, t := range allThemes() {
 		if t.id == id {
 			return t
 		}

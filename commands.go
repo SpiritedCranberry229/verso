@@ -58,7 +58,12 @@ func init() {
 			a.themeMenu()
 			return
 		}
-		for _, t := range themes {
+		if s == themeSystem || s == "sistema" {
+			a.cfg.Theme = themeSystem
+			a.applyTheme()
+			return
+		}
+		for _, t := range allThemes() {
 			if t.id == newID(s) {
 				a.cfg.Theme = t.id
 				a.applyTheme()
@@ -67,7 +72,7 @@ func init() {
 		}
 		a.warn(T("Unknown theme: ") + s)
 	}, func(_ *App, q string) (out []Sugg) {
-		for _, t := range themes {
+		for _, t := range allThemes() {
 			if fuzzy(q, t.id) > 0 || fuzzy(q, T(t.name)) > 0 {
 				out = append(out, Sugg{text: t.id, label: t.id, desc: T(t.name)})
 			}
@@ -725,13 +730,28 @@ func (a *App) sortMenu(x, y int) {
 func (a *App) themeMenu() {
 	old := a.th
 	m := &Menu{x: -1, title: T("Theme")}
-	for i, t := range themes {
+	var l []*Theme
+	if t := systemTheme(); t != nil {
+		l = append(l, t)
+	}
+	l = append(l, themes...)
+	l = append(l, nil)
+	l = append(l, extras...)
+	for i, t := range l {
+		if t == nil {
+			m.items = append(m.items, Item{sep: true})
+			continue
+		}
 		m.items = append(m.items, Item{label: T(t.name), col: t.fold, mark: t.id == a.cfg.Theme, fn: func() { a.cfg.Theme = t.id; a.applyTheme(); a.save() }})
 		if t.id == a.cfg.Theme {
 			m.sel = i
 		}
 	}
-	m.hover = func(i int) { a.th = themes[i].accented(a.cfg.Accent) }
+	m.hover = func(i int) {
+		if l[i] != nil {
+			a.th = l[i].accented(a.cfg.Accent)
+		}
+	}
 	m.cancel = func() { a.th = old }
 	a.push(m)
 }

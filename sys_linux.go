@@ -51,7 +51,14 @@ func unescMount(s string) string {
 	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(s)
 }
 
+// mountPoints: the drives worth showing, from the kernel's list alone. It never touches them.
+func mountPoints() (out []Mount) { return mountsIf(func(string) bool { return true }, false) }
+
 func mounts() []Mount {
+	return mountsIf(func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }, true)
+}
+
+func mountsIf(good func(string) bool, space bool) []Mount {
 	b, _ := os.ReadFile("/proc/self/mounts")
 	seen := map[string]bool{}
 	var out []Mount
@@ -66,7 +73,7 @@ func mounts() []Mount {
 			strings.HasPrefix(p, "/boot") || strings.HasPrefix(p, "/snap") || strings.HasPrefix(p, "/etc") || strings.HasPrefix(p, "/var/lib")) {
 			continue
 		}
-		if fi, err := os.Stat(p); !remote && (err != nil || !fi.IsDir()) {
+		if !remote && !good(p) {
 			continue
 		}
 		seen[dev] = true
@@ -75,7 +82,7 @@ func mounts() []Mount {
 		if p == "/" {
 			m.label = T("System")
 		}
-		if !remote {
+		if !remote && space {
 			m.total, m.free = diskSpace(p)
 		}
 		out = append(out, m)

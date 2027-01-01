@@ -463,26 +463,13 @@ func (m *Tasks) draw(a *App) {
 		if y+3 >= r.y+r.h {
 			break
 		}
-		if !k.finished && y+8 < r.y+r.h {
+		if !k.finished && y+11 < r.y+r.h {
 			w := r.w - 6
-			a.lay(r.x+3, y, a.folderPic(12, 6, .75, a.kindCol(KDir), true, ""))
-			dst := t.fold
-			if k.op == "trash" || k.op == "delete" {
-				dst = t.red
-			}
-			a.lay(r.x+r.w-15, y, a.folderPic(12, 6, .75, dst, false, ""))
-			for j := 0; j < 4; j++ {
-				f := math.Mod(float64(a.now.UnixMilli())/1400+float64(j)*.25, 1)
-				px := r.x + 13 + int(f*float64(w-26))
-				py := y + 4 - int(math.Sin(f*math.Pi)*4)
-				fl := math.Abs(math.Cos(f * math.Pi * 3)) // flying sheets flip too
-				g := "▐▙"
-				if fl < .35 {
-					g = "▐"
-				}
-				b.text(px, py, g, shade(t.paper, .6+.4*fl), 0, 0)
-			}
+			a.taskLane(r.x+3, y, w, k)
 			y += 6
+			if n := a.taskDrives(r.x+3, y, w, k); n {
+				y += 2
+			}
 			b.text(r.x+3, y, fit(k.title, w-12), t.fg, 0, Bold)
 			a.button(r.x+r.w-13, y, T("Stop"), "", false, func(Event) { k.cancel() })
 			y++
@@ -507,13 +494,7 @@ func (m *Tasks) draw(a *App) {
 			a.again = true
 			continue
 		}
-		g, col := "✓", t.green
-		if !k.finished {
-			g, col = "…", t.accent
-		} else if len(k.errs) > 0 || k.ctx.Err() != nil {
-			g, col = "×", t.red
-		}
-		b.text(r.x+3, y, g, col, 0, Bold)
+		a.taskLight(r.x+2, y, k)
 		b.text(r.x+5, y, fit(k.title, r.w-20), t.fg, 0, 0)
 		if k.finished {
 			b.right(r.x+r.w-3, y, k.end.Format("15:04"), t.dim, 0, 0)

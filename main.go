@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const version = "2.1"
+const version = "2.2"
 
 const usage = `verso, the file manager where every file has a back.
 
@@ -17,6 +17,7 @@ Usage: verso [options] [folder or file]
 
   --basic, --advanced    start in a given mode
   --theme NAME           use a theme (ink, paper, breeze, nord, gruvbox…)
+  --set-theme NAME       choose the theme and quit ("system": like the desktop)
   --lang en|it           use a language
   --no-animations        everything at once
   --choose FILE          write the paths chosen with Enter to FILE, then quit
@@ -75,6 +76,12 @@ func main() {
 			cfg.Advanced, cfg.Welcomed = true, true
 		case "--theme", "--tema":
 			cfg.Theme = newID(next(&i))
+		case "--set-theme":
+			if id := next(&i); !setThemeFile(id) {
+				fmt.Fprintln(os.Stderr, T("Unknown theme: ")+id)
+				os.Exit(1)
+			}
+			return
 		case "--lang":
 			cfg.Lang = next(&i)
 			setLang(cfg.Lang)
@@ -173,6 +180,8 @@ func start(cfg Config, path, cdFile, chooser string) {
 		a.reveal(a.pane(), sel)
 	}
 	a.refreshSide()
+	a.lightsOff.Store(cfg.NoLights)
+	go a.watchLights()
 	if !cfg.Welcomed && chooser == "" {
 		a.push(&Welcome{})
 	}

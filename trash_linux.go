@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -114,50 +115,116 @@ func trashPut(p string) (TrashRec, error) {
 	return tr, errors.New(T("the trash is full of files with this name"))
 }
 
-func trashDirs() [][2]string {
-	out := [][2]string{{trashHome(), ""}}
+// trashDirs: a trash per drive, the one at home first. It only reads the list of
+// mounts: asking a sleeping drive how it is would already mean waiting for it.
+func trashDirs() [][][2]string {
+	out := [][][2]string{{{trashHome(), ""}}}
 	uid := strconv.Itoa(os.Getuid())
-	for _, m := range mounts() {
-		for _, d := range []string{".Trash-" + uid, ".Trash/" + uid} {
-			out = append(out, [2]string{filepath.Join(m.path, d), m.path})
-		}
+	for _, m := range mountPoints() {
+		out = append(out, [][2]string{{filepath.Join(m.path, ".Trash-"+uid), m.path}, {filepath.Join(m.path, ".Trash/"+uid), m.path}})
 	}
 	return out
 }
 
-func trashList() (out []*Entry) {
-	for _, d := range trashDirs() {
-		infos, _ := os.ReadDir(filepath.Join(d[0], "info"))
-		for _, i := range infos {
-			name, ok := strings.CutSuffix(i.Name(), ".trashinfo")
-			if !ok {
-				continue
-			}
-			b, _ := os.ReadFile(filepath.Join(d[0], "info", i.Name()))
-			tr := TrashRec{file: filepath.Join(d[0], "files", name), info: filepath.Join(d[0], "info", i.Name())}
-			for _, l := range strings.Split(string(b), "\n") {
-				if v, ok := strings.CutPrefix(l, "Path="); ok {
-					if u, err := url.PathUnescape(v); err == nil {
-						v = u
-					}
-					if !filepath.IsAbs(v) {
-						v = filepath.Join(d[1], v)
-					}
-					tr.orig = filepath.Clean(v)
-				}
-				if v, ok := strings.CutPrefix(l, "DeletionDate="); ok {
-					tr.when, _ = time.ParseInLocation("2006-01-02T15:04:05", strings.TrimSpace(v), time.Local)
-				}
-			}
-			e, err := newEntry(tr.file)
-			if err != nil || tr.orig == "" {
-				continue
-			}
-			e.trash, e.name, e.mtime = &tr, filepath.Base(tr.orig), tr.when
-			e.note = tilde(filepath.Dir(tr.orig))
-			e.kind = kindOf(e)
-			out = append(out, e)
+// trashRead is the trash of one drive, being read: whoever asks again in the
+// meantime waits for the same reading, so a drive that never answers keeps one goroutine busy, not one for every click.
+type trashRead struct {
+	done chan struct{}
+	l    []*Entry
+}
+
+var (
+	trashMu   sync.Mutex
+	trashBusy = map[string]*trashRead{}
+)
+
+func trashStart(ds [][2]string) *trashRead {
+	trashMu.Lock()
+	defer trashMu.Unlock()
+	k := ds[0][0]
+	if r := trashBusy[k]; r != nil {
+		return r
+	}
+	r := &trashRead{done: make(chan struct{})}
+	trashBusy[k] = r
+	go func() {
+		for _, d := range ds {
+			r.l = append(r.l, trashIn(d)...)
 		}
+		trashMu.Lock()
+		delete(trashBusy, k)
+		trashMu.Unlock()
+		close(r.done)
+	}()
+	return r
+}
+
+// trashGather reads every trash at the same time. What does not answer within
+// the patience given comes back in late, still being read.
+func trashGather(patience time.Duration) (out []*Entry, late []*trashRead) {
+	var rs []*trashRead
+	for _, ds := range trashDirs() {
+		rs = append(rs, trashStart(ds))
+	}
+	<-rs[0].done // home is where verso lives: always wait for it
+	end := time.After(patience)
+	over := false
+	for _, r := range rs {
+		if !over {
+			select {
+			case <-r.done:
+			case <-end:
+				over = true
+			}
+		}
+		select {
+		case <-r.done:
+			out = append(out, r.l...)
+		default:
+			late = append(late, r)
+		}
+	}
+	return
+}
+
+const trashPatience = 400 * time.Millisecond
+
+func trashList() []*Entry {
+	l, _ := trashGather(10 * time.Second)
+	return l
+}
+
+func trashIn(d [2]string) (out []*Entry) {
+	infos, _ := os.ReadDir(filepath.Join(d[0], "info"))
+	for _, i := range infos {
+		name, ok := strings.CutSuffix(i.Name(), ".trashinfo")
+		if !ok {
+			continue
+		}
+		b, _ := os.ReadFile(filepath.Join(d[0], "info", i.Name()))
+		tr := TrashRec{file: filepath.Join(d[0], "files", name), info: filepath.Join(d[0], "info", i.Name())}
+		for _, l := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(l, "Path="); ok {
+				if u, err := url.PathUnescape(v); err == nil {
+					v = u
+				}
+				if !filepath.IsAbs(v) {
+					v = filepath.Join(d[1], v)
+				}
+				tr.orig = filepath.Clean(v)
+			}
+			if v, ok := strings.CutPrefix(l, "DeletionDate="); ok {
+				tr.when, _ = time.ParseInLocation("2006-01-02T15:04:05", strings.TrimSpace(v), time.Local)
+			}
+		}
+		e, err := newEntry(tr.file)
+		if err != nil || tr.orig == "" {
+			continue
+		}
+		e.trash, e.name, e.mtime = &tr, filepath.Base(tr.orig), tr.when
+		e.note = tilde(filepath.Dir(tr.orig))
+		e.kind = kindOf(e)
+		out = append(out, e)
 	}
 	return
 }

@@ -28,6 +28,7 @@ type Settings struct {
 	to     int
 	max    int
 	follow bool
+	regia  bool // the desktop settings of Regia are installed
 }
 
 var setCats = []struct{ name, sym string }{{"General", "home"}, {"Colours", "brush"}, {"Icons", "star"}, {"Files", "document"}, {"Opening files", "puzzle"},
@@ -227,6 +228,7 @@ func (m *Settings) opts(a *App) (l []Opt) {
 		}
 		add(optBool(a, T("Open with one click"), T("Instead of a double click"), &c.OneClick, false, nil))
 		add(optBool(a, T("Sidebar"), T("Places, bookmarks, drives and tags (F9)"), &c.NoSide, true, nil))
+		add(optBool(a, T("Drive lights"), T("Next to each drive: green when it reads, red when it writes"), &c.NoLights, true, func() { a.lightsOff.Store(c.NoLights) }))
 		adv(optBool(a, T("Details panel"), T("On the right, in advanced mode (F11)"), &c.Info, false, nil))
 		adv(optDo(a, T("Recent files"), T("Empties the list; the files stay where they are"), T("Forget them"), func() {
 			c.Recent = nil
@@ -242,20 +244,25 @@ func (m *Settings) opts(a *App) (l []Opt) {
 			a.say(T("History forgotten"), "", nil)
 		}))
 	case 1:
-		rows := (len(themes) + 2) / 3
-		l = append(l, Opt{label: T("Theme"), h: rows*3 + 1, wide: true, draw: func(r Rect, on bool) { m.themes(a, r) }, key: func(ev Event) {
-			d := 1
-			if ev.key == "left" {
-				d = len(themes) - 1
-			}
-			for i, t := range themes {
-				if t.id == c.Theme {
-					c.Theme = themes[(i+d)%len(themes)].id
-					break
+		pick := func(label string, list []*Theme) {
+			l = append(l, Opt{label: label, h: (len(list)+2)/3*3 + 1, wide: true, draw: func(r Rect, on bool) { m.themes(a, r, list) }, key: func(ev Event) {
+				d, at := 1, -1
+				if ev.key == "left" {
+					d = len(list) - 1
 				}
-			}
-			a.applyTheme()
-		}})
+				for i, t := range list {
+					if t.id == c.Theme {
+						at = i
+					}
+				}
+				if at < 0 { // it was in the other group: start from the first
+					d, at = 0, 0
+				}
+				c.Theme = list[(at+d)%len(list)].id
+				a.applyTheme()
+			}})
+		}
+		pick(T("Theme"), themes)
 		add(optColor(a, T("Accent colour"), T("Selection, buttons, bars"), c.Accent, themeBy(c.Theme).accent, func(s string) { c.Accent = s; a.applyTheme() }))
 		add(optSlide(a, T("Text size"), T("Everything grows with it (Ctrl+wheel changes only the icons)"), -6, 16, 1, float64(c.Text), func(v float64) string { return fmt.Sprintf("%.0f%%", 100*textZoom(int(v))) }, func(v float64, done bool) {
 			if done { // the sheet must not move under the pointer
@@ -268,6 +275,14 @@ func (m *Settings) opts(a *App) (l []Opt) {
 		}))
 		add(optPick(a, T("Animations"), T("How fast sheets and folders move"), []string{cmdWord(animNames[0]), cmdWord(animNames[1]), cmdWord(animNames[2]), cmdWord(animNames[3])}, c.Anim, func(i int) { c.Anim = i }))
 		add(optBool(a, T("Sidebar icons in one colour"), T("With the accent colour instead of their own"), &c.SideMono, false, nil))
+		more := extras
+		if t := systemTheme(); t != nil {
+			more = append([]*Theme{t}, extras...)
+		}
+		pick(T("Extras"), more)
+		if strings.HasPrefix(c.Theme, "catode-") && m.regia {
+			add(optDo(a, T("The rest of the desktop"), T("Windows, Dock, icons and the others, through Regia"), T("Use this theme everywhere"), a.themeEverywhere))
+		}
 	case 2:
 		l = append(l, Opt{label: "", h: 6, wide: true, draw: func(r Rect, on bool) { m.sample(a, r) }})
 		add(optSlide(a, T("Pixels"), T("Dots per side: fewer is chunkier, more is finer"), float64(minDots), float64(maxDots), 4, float64(a.dots()), func(v float64) string { return fmt.Sprintf("%.0f × %.0f", v, v) }, func(v float64, _ bool) { c.Dots = int(v) }))
@@ -477,14 +492,14 @@ func (m *Settings) auto(a *App, fam string) string {
 	return T("System default")
 }
 
-func (m *Settings) themes(a *App, r Rect) {
+func (m *Settings) themes(a *App, r Rect, list []*Theme) {
 	b := a.buf
 	w := r.w / 3
-	for i, t := range themes {
+	for i, t := range list {
 		c := Rect{r.x + i%3*w, r.y + i/3*3, w - 1, 2}
 		b.fill(c, t.bg)
 		b.fill(Rect{c.x, c.y, 2, 2}, t.panel)
-		b.text(c.x+3, c.y, fit(T(t.name), c.w-6), t.fg, 0, Bold)
+		b.text(c.x+3, c.y, fit(T(t.name), c.w-4-2*b2i(t.id == a.cfg.Theme)), t.fg, 0, Bold)
 		x := c.x + 3
 		for _, k := range []Color{t.accent, t.fold, t.green, t.yellow, t.orange, t.red, t.violet} {
 			b.set(x, c.y+1, '●', k, 0)
@@ -533,7 +548,7 @@ func (m *Settings) list(a *App) (l []Opt) {
 
 func (m *Settings) draw(a *App) {
 	if m.start.IsZero() {
-		m.start = a.now
+		m.start, m.regia = a.now, hasRegia()
 		m.skip(m.list(a), 1)
 	}
 	a.hot(Rect{0, 0, a.w, a.h}, "", func(Event) { m.close(a) })

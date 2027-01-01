@@ -428,6 +428,11 @@ func drawFolder(c *Canvas, open float64, col, paper Color, full bool, sym *Symbo
 			}
 		}
 	}
+	drawFlap(c, open, col, sym)
+}
+
+// drawFlap is the front of the folder alone.
+func drawFlap(c *Canvas, open float64, col Color, sym *Symbol) {
 	top := 11.5 + 9*open
 	sh := 4.2 * open
 	lite := mix(col, hex(0xffffff), .32)

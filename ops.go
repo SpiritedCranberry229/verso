@@ -49,7 +49,9 @@ type Task struct {
 	start, end  time.Time
 	finished    bool
 	rec         *Record
-	op          string // copy, move, trash, delete, extract, compress, undo
+	op          string          // copy, move, trash, delete, extract, compress, undo
+	src, dst    string          // where the files come from and go, if it is known
+	air         [flights]flight // the sheets in the animation
 }
 
 func newTask(op, title string) *Task {

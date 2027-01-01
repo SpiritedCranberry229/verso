@@ -63,6 +63,7 @@ type Config struct {
 	Dots                          int
 	Looks                         map[string]string // icons of items on drives without extended attributes
 	NoEmblems, SideMono, NoThumbs bool
+	NoLights                      bool // no lights next to the drives
 	ThumbMax                      int
 
 	// player
@@ -124,12 +125,13 @@ func (a *App) save() {
 			a.cfg.Tabs = append(a.cfg.Tabs, l)
 		}
 	}
-	b, _ := json.MarshalIndent(a.cfg, "", " ")
+	writeConfig(a.cfg)
+}
+func writeConfig(c Config) bool {
+	b, _ := json.MarshalIndent(c, "", " ")
 	os.MkdirAll(filepath.Dir(cfgPath()), 0o700)
 	tmp := cfgPath() + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		os.Rename(tmp, cfgPath())
-	}
+	return os.WriteFile(tmp, b, 0o600) == nil && os.Rename(tmp, cfgPath()) == nil
 }
 
 type placed struct {
@@ -234,6 +236,11 @@ type App struct {
 	buf       *Buf
 	th        *Theme
 	cfg       Config
+	cfgTheme  string    // the theme last seen in the file
+	cfgSeen   time.Time // and when it was written
+	lights    lights
+	lightsOff atomic.Bool
+	sysSeen   time.Time // the same for the theme of the desktop
 	w, h      int
 	now, last time.Time
 	dt        float64
@@ -479,7 +486,8 @@ func listLoc(loc string) ([]*Entry, error) {
 		return arcList(loc)
 	}
 	if loc == lTrash {
-		return trashList(), trashClosed()
+		l, _ := trashGather(trashPatience)
+		return l, trashClosed()
 	}
 	return readDir(loc)
 }
@@ -523,6 +531,7 @@ type loaded struct {
 	parent []*Entry
 	err    error
 	stamp  time.Time
+	late   []*trashRead // drives that have not answered yet
 }
 
 // goTo navigates; how: enter, leave, jump, morph (reload), hist (leaves history alone)
@@ -556,6 +565,9 @@ func (a *App) goTo(p *Pane, loc, how string) {
 		var r loaded
 		switch {
 		case live:
+		case loc == lTrash:
+			r.l, r.late = trashGather(trashPatience)
+			r.err = trashClosed()
 		case loc == lRecent:
 			r.l = fromPaths(recent)
 		case strings.HasPrefix(loc, "tag:"):
@@ -600,8 +612,9 @@ func (a *App) goTo(p *Pane, loc, how string) {
 		if p.cancel != nil {
 			p.cancel()
 		}
-		p.cancel = cancel
+		p.cancel, p.scanning = cancel, false
 		a.arrive(p, loc, how, r, ctx)
+		a.trashLate(p, gen, r.late)
 	}
 	select {
 	case r := <-ch:
@@ -609,6 +622,32 @@ func (a *App) goTo(p *Pane, loc, how string) {
 	case <-time.After(70 * time.Millisecond):
 		p.loading = true
 		go func() { r := <-ch; a.post(func() { done(r) }) }()
+	}
+}
+
+// trashLate adds the trash of the slow drives when they wake up.
+func (a *App) trashLate(p *Pane, gen int, late []*trashRead) {
+	n := len(late)
+	if n == 0 {
+		return
+	}
+	p.scanning, p.scanned = true, 0
+	for _, r := range late {
+		go func() {
+			<-r.done
+			a.post(func() {
+				if gen != p.gen || p.loc != lTrash {
+					return
+				}
+				if n--; n == 0 {
+					p.scanning = false
+				}
+				if len(r.l) > 0 {
+					p.all = append(append([]*Entry(nil), p.all...), r.l...)
+					a.refilter(p)
+				}
+			})
+		}()
 	}
 }
 
@@ -1316,6 +1355,7 @@ func (a *App) transfer(srcs []string, dir string, move bool) {
 			}
 		}
 		t := newTask("extract", T("Extracting from ")+filepath.Base(file))
+		t.src, t.dst = file, dir
 		a.run(t, T("Extracted to ")+a.locName(dir), func() *Record { return t.extractSome(file, dir, only, strip) }, a.flashRec)
 	}
 	if len(real) == 0 {
@@ -1327,6 +1367,7 @@ func (a *App) transfer(srcs []string, dir string, move bool) {
 	}
 	start := func(pol Policy) {
 		t := newTask(op, verb+nameOf(real)+T(" to ")+a.locName(dir))
+		t.src, t.dst = real[0], dir
 		a.run(t, done+nameOf(real)+T(" to ")+a.locName(dir), func() *Record { return t.transfer(real, dir, move, pol) }, a.flashRec)
 	}
 	c := conflicts(real, dir)
@@ -1420,6 +1461,7 @@ func (a *App) doTrash(l []string) {
 		return
 	}
 	t := newTask("trash", T("Trash ")+nameOf(l))
+	t.src = l[0]
 	t.nTotal.Store(int64(len(l)))
 	a.run(t, T("Moved to trash: ")+nameOf(l), func() *Record {
 		rec := &Record{label: "trash " + nameOf(l)}
@@ -1472,12 +1514,16 @@ func (a *App) doRestore(l []*Entry) {
 	}, nil)
 }
 func (a *App) emptyTrash() {
-	l := trashList()
-	if len(l) == 0 {
-		a.say(T("The trash is already empty"), "", nil)
-		return
-	}
-	a.doDelete(l)
+	go func() { // a drive may need seconds to wake up: not with the window waiting
+		l := trashList()
+		a.post(func() {
+			if len(l) == 0 {
+				a.say(T("The trash is already empty"), "", nil)
+				return
+			}
+			a.doDelete(l)
+		})
+	}()
 }
 
 func badName(n string) string {
@@ -2001,6 +2047,7 @@ func (a *App) loop() {
 		case <-tick.C:
 			a.now = time.Now()
 			a.watch()
+			a.watchSystem()
 			if n++; n%5 == 0 {
 				a.refreshSide()
 			}

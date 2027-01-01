@@ -515,7 +515,13 @@ func (a *App) drawSide(r Rect) {
 		if s.loc == "" || s.loc == lAddBook {
 			fg = t.dim
 		}
-		b.text(r.x+6, y, fit(s.label, r.w-9), fg, 0, 0)
+		led := 0
+		if s.dev != "" && s.loc != "" {
+			if led = a.driveLights(r.x+r.w-5, y, s.dev); led > 0 {
+				led--
+			}
+		}
+		b.text(r.x+6, y, fit(s.label, r.w-9-led), fg, 0, 0)
 		if s.bar && !tight {
 			a.bar(Rect{r.x + 6, y + 1, r.w - 9, 1}, s.used, t.accent, bg)
 		}
@@ -1452,6 +1458,9 @@ func (a *App) drawEmpty(p *Pane, r Rect) {
 	y := r.y + (r.h-h-3)/2
 	msg, sub := T("Empty folder"), T("Drag some files here, or press + New")
 	switch {
+	case p.scanning && p.loc == lTrash:
+		msg, sub = T("Waking up the other drives…"), T("What is in their trash will show up here")
+		a.spinner(r.x+r.w/2, y+h/2)
 	case p.scanning:
 		msg, sub = T("Searching…"), plural(p.scanned, T("item scanned"), T("items scanned"))
 		a.spinner(r.x+r.w/2, y+h/2)
@@ -1619,7 +1628,9 @@ func (a *App) drawStatus() {
 			s += " (" + human(sz) + ")"
 		}
 	}
-	if p.scanning {
+	if p.scanning && p.loc == lTrash {
+		s = T("Waiting for the other drives")
+	} else if p.scanning {
 		s += T(", searching… ") + thousands(int64(p.scanned))
 	}
 	x = b.text(x, y, s, t.fg, 0, 0) + 2
@@ -1662,7 +1673,8 @@ func (a *App) drawStatus() {
 		}
 		s = fit(s, 40)
 		tr := Rect{rx - strW(s) - 20, y, strW(s) + 20, 1}
-		b.fill(tr, t.hover)
+		b.fill(Rect{tr.x - 2, y, tr.w + 2, 1}, t.hover)
+		a.taskLight(tr.x-2, y, act)
 		b.text(tr.x+1, y, s, t.fg, 0, 0)
 		a.bar(Rect{tr.x + strW(s) + 3, y, 10, 1}, min(.899, f), t.green, 0)
 		b.text(tr.x+strW(s)+14, y, fmt.Sprintf("%3d%%", int(f*100)), t.fg, 0, 0)
