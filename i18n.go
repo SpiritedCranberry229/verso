@@ -20,6 +20,9 @@ func T(s string) string {
 
 // systemLang reads the language of the desktop session.
 func systemLang() string {
+	if l := regiaLang(); l != "" {
+		return l
+	}
 	if l := desktopLang(); l != "" {
 		return l
 	}
@@ -48,6 +51,36 @@ func setLang(s string) {
 var oldIDs = map[string]string{
 	"nome": "name", "dimensione": "size", "data": "date", "tipo": "type",
 	"inchiostro": "ink", "carta": "paper", "brezza": "breeze", "fosforo": "phosphor",
+	// The extras of 2.2, when Regia's themes had Italian names.
+	"catode-pc-grigio":  "cathode-grey-pc",
+	"catode-pc-beige":   "cathode-beige-pc",
+	"catode-ingiallito": "cathode-yellowed",
+	"catode-terminale":  "cathode-terminal",
+	"catode-ufficio":    "cathode-office",
+	"catode-stazione":   "cathode-workstation",
+	"catode-dockapp":    "cathode-dockapp",
+	"catode-tascabile":  "cathode-handheld",
+	"catode-laguna":     "cathode-lagoon",
+	"catode-mandarino":  "cathode-tangerine",
+	"catode-viola":      "cathode-grape",
+	"catode-ciliegia":   "cathode-cherry",
+	"catode-menta":      "cathode-mint",
+	"catode-wired":      "cathode-wired",
+	"catode-fantasma":   "cathode-ghostly",
+	"catode-ambra":      "cathode-amber",
+	"catode-notte":      "cathode-midnight",
+	"catode-cemento":    "cathode-concrete",
+	"catode-ruggine":    "cathode-rust",
+	"catode-ossido":     "cathode-verdigris",
+	"catode-plasma":     "cathode-plasma",
+	"catode-vfd":        "cathode-vfd",
+	"catode-sodio":      "cathode-sodium",
+	"catode-nastro":     "cathode-lofi-tape",
+	"catode-radar":      "cathode-radar",
+	"catode-carta":      "cathode-paper",
+	"catode-neon":       "cathode-neon",
+	"catode-mainframe":  "cathode-mainframe",
+	"catode-reattore":   "cathode-reactor",
 }
 
 func newID(s string) string {

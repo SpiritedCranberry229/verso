@@ -157,7 +157,7 @@ One program, two characters. Switch at the top right, or with `/basic` and `/adv
 The gear at the top right, or `Ctrl+,`, opens the settings. A switch shows the advanced ones.
 
 - **Lights**: next to each drive, green when it reads and red when it writes, straight from the kernel's counters
-- **Colours**: nine themes (Ink, Paper, Breeze, Nord, Gruvbox, Catppuccin, Dracula, Tokyo Night, Phosphor), twenty-nine extra ones from the Catode desktop, or the theme chosen in Regia, followed while verso is open; accent colour, text size, and how many animations you want, from none to all.
+- **Colours**: nine themes (Ink, Paper, Breeze, Nord, Gruvbox, Catppuccin, Dracula, Tokyo Night, Phosphor), fifty extra ones from the Cathode desktop, or the theme chosen in Regia, followed while verso is open; accent colour, text size, and how many animations you want, from none to all.
 - **Icons**: from 16 to 64 dots per side, four sizes, palettes, folder colour.
 - **Opening files**, **Music and video**, **Text editor**: which program opens what, and how.
 - **General**: language, what to show at the start, one click or two.

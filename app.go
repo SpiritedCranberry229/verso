@@ -241,6 +241,7 @@ type App struct {
 	lights    lights
 	lightsOff atomic.Bool
 	sysSeen   time.Time // the same for the theme of the desktop
+	langSeen  string    // and for its language
 	w, h      int
 	now, last time.Time
 	dt        float64

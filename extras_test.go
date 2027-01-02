@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -35,14 +36,42 @@ func TestSystemTheme(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Join(d, "regia"), 0o755)
 	os.WriteFile(filepath.Join(d, "regia", "tema.conf"), []byte("id=neon\nnome=Vicolo al neon\ncolori=#3d2c6b #a08ade #170e2f #0b0518 #ff58d0 #39e9ff\n"), 0o644)
-	if s := themeBy(themeSystem); s.id != themeSystem || s.bg != themeBy("catode-neon").bg || s.accent != themeBy("catode-neon").accent {
+	if s := themeBy(themeSystem); s.id != themeSystem || s.bg != themeBy("cathode-neon").bg || s.accent != themeBy("cathode-neon").accent {
 		t.Errorf("got %v", s.id)
 	}
-	if !setThemeFile("catode-radar") || loadConfig().Theme != "catode-radar" || setThemeFile("nope") || !setThemeFile("system") || loadConfig().Theme != "system" {
+	if !setThemeFile("cathode-radar") || loadConfig().Theme != "cathode-radar" || setThemeFile("nope") || !setThemeFile("system") || loadConfig().Theme != "system" {
 		t.Error("--set-theme")
 	}
 	os.WriteFile(filepath.Join(d, "regia", "tema.conf"), []byte("colori=#3d2c6b boh\n"), 0o644)
 	if systemTheme() != nil {
 		t.Error("a broken file must be ignored")
+	}
+}
+
+func TestRegia3(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", d)
+	t.Setenv("LC_ALL", "it_IT.UTF-8")
+	defer setLang("en")
+	os.MkdirAll(filepath.Join(d, "regia"), 0o755)
+	os.WriteFile(filepath.Join(d, "regia", "tema.conf"), []byte("colori=#3d2c6b #a08ade #170e2f #0b0518 #ff58d0 #39e9ff\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "regia", "theme.conf"), []byte("id=sunset\nname=Sunset boulevard\ncolours=#6b3a63 #e4a7b5 #2a1433 #180a22 #ffa05c #ff5d8f\n"), 0o644)
+	if s := themeBy(themeSystem); s.bg != themeBy("cathode-sunset").bg || s.bg == themes[0].bg {
+		t.Error("theme.conf must win over the old file")
+	}
+	if setLang(""); lang != "it" {
+		t.Error("without a choice, the session's language")
+	}
+	os.WriteFile(filepath.Join(d, "regia", "language"), []byte("en\n"), 0o644)
+	if setLang(""); lang != "en" {
+		t.Error("Regia's language must win")
+	}
+	if setLang("it"); lang != "it" {
+		t.Error("verso's own choice must win over Regia's")
+	}
+	for old, now := range oldIDs {
+		if strings.HasPrefix(old, "catode-") && themeBy(newID(old)).id != now {
+			t.Errorf("%s is lost", old)
+		}
 	}
 }

@@ -280,7 +280,7 @@ func (m *Settings) opts(a *App) (l []Opt) {
 			more = append([]*Theme{t}, extras...)
 		}
 		pick(T("Extras"), more)
-		if strings.HasPrefix(c.Theme, "catode-") && m.regia {
+		if strings.HasPrefix(c.Theme, "cathode-") && m.regia {
 			add(optDo(a, T("The rest of the desktop"), T("Windows, Dock, icons and the others, through Regia"), T("Use this theme everywhere"), a.themeEverywhere))
 		}
 	case 2:
